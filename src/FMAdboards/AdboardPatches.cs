@@ -1,4 +1,5 @@
 using System;
+using FM.Graphics;
 using FM.Graphics.StadiumBuilder;
 using HarmonyLib;
 using Il2CppInterop.Runtime;
@@ -30,6 +31,78 @@ internal static class AdboardPatches
         {
             Plugin.Log.LogError($"Swapping boards failed; the game's own boards are used for this match. {e}");
         }
+    }
+
+    /// <summary>
+    /// The match details arrive before the game decides between video and printed touchline boards.
+    /// If a pack covers this match, ask for printed boards (see the two patches below), so the pack can fill them.
+    /// </summary>
+    [HarmonyPatch(typeof(AdboardsGenerator), nameof(AdboardsGenerator.SetMatchDetails))]
+    [HarmonyPostfix]
+    static void AfterSetMatchDetails(AdboardsGenerator __instance, int teamId, int competitionId, int subCompetitionId, int nationId)
+    {
+        try
+        {
+            Boards.SuppressVideo = false;
+            if (!Plugin.Enabled.Value || !Plugin.ReplaceVideoBoards.Value || !Plugin.PitchSide.Value) return;
+            var ctx = new MatchContext(teamId, competitionId, subCompetitionId, nationId, StadiumId(__instance));
+            Boards.SuppressVideo = Boards.PackCovers(ctx);
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogWarning($"Could not check packs before the touchline was set up; video boards stay. {e.Message}");
+        }
+    }
+
+    /// <summary>Some competitions force video touchline boards through the game's ad data.</summary>
+    [HarmonyPatch(typeof(AdboardsGenerator), nameof(AdboardsGenerator.ApplyExtendedOptions))]
+    [HarmonyPostfix]
+    static void AfterApplyExtendedOptions(ref bool forceAnimated)
+    {
+        if (Boards.SuppressVideo && forceAnimated)
+        {
+            forceAnimated = false;
+            Plugin.Log.LogInfo("Video touchline forced by the competition's ad data; using printed boards for the pack.");
+        }
+    }
+
+    /// <summary>
+    /// The game sets its video flag again while it loads and places the boards, so keep it off at each step.
+    /// Each step also logs the flag (with Tools.DiagnoseVideoBoards on), to show where the game decides.
+    /// </summary>
+    [HarmonyPatch(typeof(AdboardsGenerator), nameof(AdboardsGenerator.LoadAdsFromOptions)), HarmonyPrefix]
+    static void BeforeLoadAdsFromOptions(AdboardsGenerator __instance) => KeepPrinted(__instance, "LoadAdsFromOptions");
+    [HarmonyPatch(typeof(AdboardsGenerator), nameof(AdboardsGenerator.TryProceedWithAdLoading)), HarmonyPrefix]
+    static void BeforeTryProceed(AdboardsGenerator __instance) => KeepPrinted(__instance, "TryProceedWithAdLoading");
+    [HarmonyPatch(typeof(AdboardsGenerator), nameof(AdboardsGenerator.AllAdsLoaded)), HarmonyPrefix]
+    static void BeforeAllAdsLoaded(AdboardsGenerator __instance) => KeepPrinted(__instance, "AllAdsLoaded");
+    [HarmonyPatch(typeof(AdboardsGenerator), nameof(AdboardsGenerator.PlaceAds)), HarmonyPrefix]
+    static void BeforePlaceAds(AdboardsGenerator __instance) => KeepPrinted(__instance, "PlaceAds");
+    [HarmonyPatch(typeof(AdboardsGenerator), nameof(AdboardsGenerator.FillStandAds)), HarmonyPrefix]
+    static void BeforeFillStandAds(AdboardsGenerator __instance) => KeepPrinted(__instance, "FillStandAds");
+
+    static void KeepPrinted(AdboardsGenerator gen, string step)
+    {
+        try
+        {
+            bool was = gen.UseAnimatedAds;
+            if (Boards.SuppressVideo && was) gen.UseAnimatedAds = false;
+            if (Plugin.DiagnoseVideoBoards.Value)
+                Plugin.Log.LogInfo($"[video] {step}: animated={was}" + (Boards.SuppressVideo && was ? " → false" : ""));
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogWarning($"[video] {step}: {e.Message}");
+        }
+    }
+
+    /// <summary>Higher graphics quality levels allow video touchline boards.</summary>
+    [HarmonyPatch(typeof(URPQualityManager), nameof(URPQualityManager.AllowVideoAds), MethodType.Getter)]
+    [HarmonyPostfix]
+    static void AfterAllowVideoAds(ref bool __result)
+    {
+        if (Plugin.DiagnoseVideoBoards.Value) Plugin.Log.LogInfo($"[video] AllowVideoAds read: {__result}");
+        if (Boards.SuppressVideo) __result = false;
     }
 
     /// <summary>The touchline boards are set up after the stand boards; their materials each hold one game texture.</summary>

@@ -13,13 +13,14 @@ public class Plugin : BasePlugin
 {
     public const string Guid = "io.github.pprimor.fmadboards";
     public const string Name = "FM Adboards";
-    public const string Version = "0.1.0";
+    public const string Version = "0.1.1";
 
     internal static new ManualLogSource Log;
     internal static ConfigEntry<bool> Enabled;
     internal static ConfigEntry<string> PacksPath;
     internal static ConfigEntry<bool> DumpTemplates;
     internal static ConfigEntry<bool> Shuffle;
+    internal static ConfigEntry<bool> ReplaceVideoBoards;
     internal static ConfigEntry<bool> DiagnoseVideoBoards;
     internal static ConfigEntry<int> MixTeamShare;
     internal static ConfigEntry<bool> PitchSide;
@@ -40,9 +41,12 @@ public class Plugin : BasePlugin
         DiagnoseVideoBoards = Config.Bind("Tools", "DiagnoseVideoBoards", false,
             "Developer aid: log how the pitch-side video boards are set up and save snapshots of them to 'templates'.");
         Shuffle = Config.Bind("Boards", "Shuffle", false,
-            "Shuffle the boards for each match. Off = boards go round in filename order (01-…, 02-…).");
+            "Shuffle the boards for each match. Off = boards go round in filename order (2 before 10), each match continuing where the last stopped.");
         PitchSide = Config.Bind("Boards", "PitchSide", true,
             "Also replace the boards along the touchline. Off = only the boards on the stands are replaced.");
+        ReplaceVideoBoards = Config.Bind("Boards", "ReplaceVideoBoards", true,
+            "At grounds where the game plays video ads along the touchline, switch them to printed boards when a pack " +
+            "covers the match, so the pack's images go there too. Off = those grounds keep their video ads.");
         MixTeamShare = Config.Bind("Boards", "MixTeamShare", 60,
             new ConfigDescription("In 'mix' packs: percentage of boards that show the club's sponsors; the rest show competition partners. " +
                                   "A pack's own \"mixTeamShare\" in pack.json overrides this.",

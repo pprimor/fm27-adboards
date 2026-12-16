@@ -152,6 +152,44 @@ public sealed class PackLibraryTests : IDisposable
     }
 
     [Fact]
+    public void Images_sort_numbers_by_value()
+    {
+        foreach (var n in new[] { "10.png", "2.png", "1.png", "b.png", "a.png", "02-x.png" }) Img("P/default/" + n);
+        var names = PackLibrary.Images(Path.Combine(_root, "P/default")).Select(Path.GetFileName);
+        Assert.Equal(new[] { "1.png", "2.png", "02-x.png", "10.png", "a.png", "b.png" }, names);
+    }
+
+    [Fact]
+    public void Fill_continues_from_offset()
+    {
+        var sel = new Selection { Images = new[] { "a", "b", "c", "d", "e" } };
+        Assert.Equal(new[] { "a", "b", "c" }, SlotFiller.Fill(sel, 3, 60, false, 0, offset: 0));
+        Assert.Equal(new[] { "d", "e", "a" }, SlotFiller.Fill(sel, 3, 60, false, 0, offset: 3));
+        Assert.Equal(new[] { "b", "c", "d" }, SlotFiller.Fill(sel, 3, 60, false, 0, offset: 6));
+    }
+
+    [Fact]
+    public void Fill_mix_continues_each_set_from_offset()
+    {
+        var sel = new Selection { Images = new[] { "t1", "t2", "t3", "t4" }, Partner = new Selection { Images = new[] { "p1", "p2", "p3" } } };
+        var r0 = SlotFiller.Fill(sel, 5, 60, false, 0, offset: 0);
+        var r1 = SlotFiller.Fill(sel, 5, 60, false, 0, offset: 5);
+        Assert.Equal(new[] { "t1", "t2", "t3" }, r0.Where(s => s[0] == 't'));
+        Assert.Equal(new[] { "p1", "p2" }, r0.Where(s => s[0] == 'p'));
+        Assert.Equal(new[] { "t4", "t1", "t2" }, r1.Where(s => s[0] == 't'));
+        Assert.Equal(new[] { "p3", "p1" }, r1.Where(s => s[0] == 'p'));
+    }
+
+    [Fact]
+    public void Fill_split_matches_one_continuous_fill()
+    {
+        var sel = new Selection { Images = new[] { "t1", "t2", "t3", "t4", "t5", "t6", "t7" }, Partner = new Selection { Images = new[] { "p1", "p2", "p3" } } };
+        var whole = SlotFiller.Fill(sel, 23, 60, false, 0, offset: 4);
+        var split = SlotFiller.Fill(sel, 5, 60, false, 0, offset: 4).Concat(SlotFiller.Fill(sel, 18, 60, false, 0, offset: 9));
+        Assert.Equal(whole, split);
+    }
+
+    [Fact]
     public void Fill_mix_respects_share()
     {
         var partner = new Selection { Images = new[] { "p" } };

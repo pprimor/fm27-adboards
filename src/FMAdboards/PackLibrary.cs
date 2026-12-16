@@ -218,18 +218,53 @@ public static class PackLibrary
         return images.Count == 0 ? null : new Selection { Pack = pack, Level = level, Folder = dir, Images = images };
     }
 
-    /// <summary>Images directly inside <paramref name="dir"/> (not subfolders), in filename order.</summary>
+    /// <summary>Images directly inside <paramref name="dir"/> (not subfolders), in filename order (numbers by value: 2 before 10).</summary>
     public static List<string> Images(string dir)
     {
         if (!Directory.Exists(dir)) return new List<string>();
         return Directory.GetFiles(dir)
             .Where(f => ImageExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()) && !Path.GetFileName(f).StartsWith("."))
-            .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
+            .OrderBy(f => Path.GetFileName(f), NaturalOrder.Instance)
             .ToList();
     }
 
     static string Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+}
+
+/// <summary>Case-insensitive name order that compares runs of digits by value, so "2.png" sorts before "10.png".</summary>
+public sealed class NaturalOrder : IComparer<string>
+{
+    public static readonly NaturalOrder Instance = new();
+
+    public int Compare(string a, string b)
+    {
+        if (a == null || b == null) return a == null ? (b == null ? 0 : -1) : 1;
+        int i = 0, j = 0;
+        while (i < a.Length && j < b.Length)
+        {
+            if (char.IsDigit(a[i]) && char.IsDigit(b[j]))
+            {
+                int si = i, sj = j;
+                while (i < a.Length && char.IsDigit(a[i])) i++;
+                while (j < b.Length && char.IsDigit(b[j])) j++;
+                var na = a.Substring(si, i - si).TrimStart('0');
+                var nb = b.Substring(sj, j - sj).TrimStart('0');
+                if (na.Length != nb.Length) return na.Length.CompareTo(nb.Length);
+                int c = string.CompareOrdinal(na, nb);
+                if (c != 0) return c;
+                // Same value: fewer leading zeros first ("2" before "02").
+                if (i - si != j - sj) return (i - si).CompareTo(j - sj);
+            }
+            else
+            {
+                int c = char.ToLowerInvariant(a[i]).CompareTo(char.ToLowerInvariant(b[j]));
+                if (c != 0) return c;
+                i++; j++;
+            }
+        }
+        return (a.Length - i).CompareTo(b.Length - j);
+    }
 }
 
 public static class SlotFiller
@@ -238,28 +273,30 @@ public static class SlotFiller
     /// Assigns an image to each of the game's <paramref name="slots"/> board slots.
     /// Replace mode cycles through the set. Mix mode spreads the team and partner sets evenly
     /// with <paramref name="teamShare"/> percent going to the team set.
+    /// <paramref name="offset"/> is how many slots earlier calls already filled: the sets continue from there,
+    /// so a set with more images than slots takes turns across matches instead of always showing its first images.
     /// </summary>
-    public static List<string> Fill(Selection sel, int slots, int teamShare, bool shuffle, int seed)
+    public static List<string> Fill(Selection sel, int slots, int teamShare, bool shuffle, int seed, long offset = 0)
     {
         var result = new List<string>(slots);
         if (sel == null || slots <= 0) return result;
+        offset = Math.Max(0, offset);
 
         var team = Order(sel.Images, shuffle, seed);
         if (sel.Partner == null)
         {
-            for (int i = 0; i < slots; i++) result.Add(team[i % team.Count]);
+            for (int i = 0; i < slots; i++) result.Add(team[(int)((offset + i) % team.Count)]);
             return result;
         }
 
         var partner = Order(sel.Partner.Images, shuffle, seed + 1);
         double share = Math.Clamp(teamShare, 0, 100) / 100.0;
-        int t = 0, p = 0;
-        for (int i = 0; i < slots; i++)
+        // After n slots the team set has had TeamSlots(n) of them (Bresenham-style spread, so the sets alternate).
+        long TeamSlots(long n) => share >= 1 ? n : share <= 0 ? 0 : (long)Math.Round(n * share);
+        for (long i = offset; i < offset + slots; i++)
         {
-            // Take from the team set while it is behind its target share (Bresenham-style spread).
-            bool takeTeam = share >= 1 || (share > 0 && t < Math.Round((i + 1) * share));
-            if (takeTeam) result.Add(team[t++ % team.Count]);
-            else result.Add(partner[p++ % partner.Count]);
+            long t = TeamSlots(i);
+            result.Add(TeamSlots(i + 1) > t ? team[(int)(t % team.Count)] : partner[(int)((i - t) % partner.Count)]);
         }
         return result;
     }

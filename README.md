@@ -26,7 +26,7 @@ BepInEx/plugins/FMAdboards/
     _Example/          ← disabled (starts with _). Rename to "Example" to try it.
 ```
 
-Start the game and check `BepInEx/LogOutput.log` for `FM Adboards 0.1.0 loaded`.
+Start the game and check `BepInEx/LogOutput.log` for `FM Adboards 0.1.1 loaded`.
 
 In FM's preferences, turn off **real-world advertising** if it is on. Otherwise those boards may be shown instead.
 
@@ -46,7 +46,7 @@ packs/
     default/*.png                         ← optional: every match without a better match
 ```
 
-Every folder is optional. Images inside a folder are used in filename order, so name them `01-…`, `02-…`. Subfolders are not included in their parent (`team/2430/` does not pick up `team/2430/competition/…`).
+Every folder is optional. Images inside a folder are used in filename order, with numbers compared by value (`2.png` before `10.png`). Subfolders are not included in their parent (`team/2430/` does not pick up `team/2430/competition/…`).
 
 A folder whose name starts with `_` or `.` is ignored. That is the easy way to switch a pack off.
 
@@ -63,7 +63,7 @@ The **home team** decides. For each match the plugin uses the first of these tha
 
 With several packs installed, the most specific match across all of them wins. If two packs match at the same level, the pack whose folder name sorts first wins. The log says which pack and folder were used.
 
-The game has a fixed number of board slots per match. If a set has fewer images than slots, they repeat in order.
+The game has a fixed number of board slots per match (on a standard ground, 5 on the stands and 5 along the touchline). If a set has fewer images than slots, they repeat in order. If it has more, the next match carries on where the last one stopped, so every image gets its turn.
 
 Where the game has a sub-competition (a stage or group of a competition), its ID is tried before the main competition ID.
 
@@ -124,14 +124,15 @@ Zip the pack folder. Users unzip it into `packs/`. Real company logos are tradem
 | `Enabled` | `true` | Off = game's own boards, plugin does nothing. |
 | `PacksPath` | empty | Packs folder. Empty = `packs` next to `FMAdboards.dll`. |
 | `DumpTemplates` | `false` | Save the game's boards and their size to `templates/`. |
-| `Shuffle` | `false` | Shuffle each match's boards instead of filename order. |
+| `Shuffle` | `false` | Shuffle each match's boards instead of going round in filename order. |
 | `MixTeamShare` | `60` | Default team share for `mix` packs. |
+| `ReplaceVideoBoards` | `true` | Where the touchline plays video ads, switch it to printed boards when a pack covers the match. |
 | `PitchSide` | `true` | Also replace the touchline boards, not just the stand boards. |
 | `DiagnoseVideoBoards` | `false` | Developer aid: log how the touchline video boards are set up and save snapshots to `templates/`. |
 
 ## Limits
 
-- Both the stand boards and the touchline boards are replaced (set `PitchSide = false` to keep the game's touchline boards). Grounds that play **video** ads on the touchline keep them for now.
+- Both the stand boards and the touchline boards are replaced (set `PitchSide = false` to keep the game's touchline boards). At grounds that play **video** ads on the touchline (the Premier League, for example), the plugin switches the touchline to printed boards when a pack covers the match, so the pack fills it too. Set `ReplaceVideoBoards = false` to keep the video ads.
 - The competition logo boards the game adds on its own are left alone.
 - Only the home team's boards are chosen. Away teams don't affect them.
 

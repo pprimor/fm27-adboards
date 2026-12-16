@@ -23,8 +23,18 @@ internal static class Boards
 
     // The current match's choice, made for the stand boards and reused for the pitch-side boards that are set up after them.
     static Selection _sel;
-    static MatchContext _ctx;
-    static int _staticCount;
+    static int _seed;
+    // Slots filled since the game started: each match continues the sets from here, so every image gets its turn.
+    static long _shown;
+
+    // Set when a pack covers the coming match, so the game builds printed touchline boards instead of video ones.
+    internal static bool SuppressVideo;
+
+    internal static bool PackCovers(MatchContext ctx)
+    {
+        var packs = PackLibrary.Load(PacksDir(), null);
+        return packs.Count > 0 && PackLibrary.Resolve(packs, ctx) != null;
+    }
 
     internal static string PacksDir() =>
         string.IsNullOrWhiteSpace(Plugin.PacksPath.Value) ? Path.Combine(Plugin.PluginDir, "packs") : Plugin.PacksPath.Value;
@@ -53,7 +63,7 @@ internal static class Boards
 
         var packs = PackLibrary.Load(PacksDir(), Plugin.Log.LogWarning);
         var sel = packs.Count == 0 ? null : PackLibrary.Resolve(packs, ctx);
-        _sel = sel; _ctx = ctx; _staticCount = count;
+        _sel = sel;
         if (sel == null)
         {
             Restore(list, originals);
@@ -63,9 +73,16 @@ internal static class Boards
             return;
         }
 
+        if (Plugin.ReplaceVideoBoards.Value && Plugin.PitchSide.Value && gen.UseAnimatedAds)
+        {
+            gen.UseAnimatedAds = false;
+            Plugin.Log.LogInfo("Switched this ground's touchline video ads to printed boards so the pack can use them.");
+        }
+
         int share = sel.Pack.MixTeamShare ?? Plugin.MixTeamShare.Value;
-        int seed = HashCode.Combine(ctx.TeamId, ctx.CompetitionId, DateTime.Now.Ticks);
-        var plan = SlotFiller.Fill(sel, count, share, Plugin.Shuffle.Value, seed);
+        _seed = HashCode.Combine(ctx.TeamId, ctx.CompetitionId, DateTime.Now.Ticks);
+        var plan = SlotFiller.Fill(sel, count, share, Plugin.Shuffle.Value, _seed, _shown);
+        _shown += count;
 
         int applied = 0;
         for (int i = 0; i < count; i++)
@@ -102,10 +119,11 @@ internal static class Boards
             }
 
         int share = _sel.Pack.MixTeamShare ?? Plugin.MixTeamShare.Value;
-        int seed = HashCode.Combine(_ctx.TeamId, _ctx.CompetitionId, DateTime.Now.Ticks);
-        var plan = SlotFiller.Fill(_sel, _staticCount + distinct.Count, share, Plugin.Shuffle.Value, seed);
+        // Continue after the stand boards (same seed, so a shuffled set keeps one order per match).
+        var plan = SlotFiller.Fill(_sel, distinct.Count, share, Plugin.Shuffle.Value, _seed, _shown);
+        _shown += distinct.Count;
         var map = new SCG.Dictionary<IntPtr, string>();
-        for (int k = 0; k < distinct.Count; k++) map[distinct[k]] = plan[_staticCount + k];
+        for (int k = 0; k < distinct.Count; k++) map[distinct[k]] = plan[k];
 
         int applied = 0;
         for (int i = 0; i < n; i++)
