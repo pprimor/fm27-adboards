@@ -17,7 +17,7 @@ You need BepInEx 6 (IL2CPP, bleeding edge) working with FM27 first.
 - **macOS:** codexx01's FM27 BepInEx package for Apple Silicon (on sortitoutsi, built on sptndc's [FM26 macOS BepInEx](https://sortitoutsi.net/content/77878/bepinex-6-be-unity-il2cpp-macos-intel-apple-silicon)). BepInEx lives in `Football Manager 27/FM27-BepInEx/BepInEx/`.
 - **Windows:** BepInEx 6 bleeding-edge IL2CPP x64, unzipped next to `fm.exe`. BepInEx lives in `Football Manager 27\BepInEx\`.
 
-Then download `FMAdboards-vX.Y.Z.zip` from [Releases](https://github.com/pprimor/fm27-adboards/releases) and unzip it so you end up with:
+Then download `FMAdboards-vX.Y.Z.zip` from [Releases](https://github.com/pprimor/fm27-adboards/releases) (also on [sortitoutsi](https://sortitoutsi.net/content/82087/fm-adboards-your-own-images-on-the-match-engine-ad-boards-bepinex-plugin)) and unzip it so you end up with:
 
 ```
 BepInEx/plugins/FMAdboards/
