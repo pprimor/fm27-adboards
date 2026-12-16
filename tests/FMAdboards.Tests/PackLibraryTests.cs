@@ -1,0 +1,202 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using FMAdboards;
+using Xunit;
+
+public sealed class PackLibraryTests : IDisposable
+{
+    readonly string _root = Path.Combine(Path.GetTempPath(), "fmadboards-tests-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+    }
+
+    string Img(string relative)
+    {
+        var path = Path.Combine(_root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        File.WriteAllBytes(path, new byte[] { 1 });
+        return path;
+    }
+
+    void Write(string relative, string text)
+    {
+        var path = Path.Combine(_root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        File.WriteAllText(path, text);
+    }
+
+    static MatchContext Ctx(int team = 2430, int comp = 100, int sub = 0, int stadium = 77) => new(team, comp, sub, 0, stadium);
+
+    Selection Resolve(MatchContext ctx) => PackLibrary.Resolve(PackLibrary.Load(_root, null), ctx);
+
+    [Fact]
+    public void No_packs_folder_means_no_selection()
+    {
+        Assert.Empty(PackLibrary.Load(Path.Combine(_root, "missing"), null));
+        Assert.Null(PackLibrary.Resolve(new List<Pack>(), Ctx()));
+    }
+
+    [Fact]
+    public void Priority_order_team_comp_then_team_then_stadium_then_comp_then_default()
+    {
+        Img("P/default/a.png");
+        Assert.Equal(MatchLevel.Default, Resolve(Ctx()).Level);
+        Img("P/competition/100/a.png");
+        Assert.Equal(MatchLevel.Competition, Resolve(Ctx()).Level);
+        Img("P/stadium/77/a.png");
+        Assert.Equal(MatchLevel.Stadium, Resolve(Ctx()).Level);
+        Img("P/team/2430/a.png");
+        Assert.Equal(MatchLevel.Team, Resolve(Ctx()).Level);
+        Img("P/team/2430/competition/100/a.png");
+        Assert.Equal(MatchLevel.TeamCompetition, Resolve(Ctx()).Level);
+        Write("P/competition/100/competition.json", "{ \"exclusive\": true }");
+        Assert.Equal(MatchLevel.ExclusiveCompetition, Resolve(Ctx()).Level);
+    }
+
+    [Fact]
+    public void Team_folder_does_not_include_its_competition_subfolders()
+    {
+        Img("P/team/2430/01.png");
+        Img("P/team/2430/competition/999/x.png");
+        var sel = Resolve(Ctx(comp: 100));
+        Assert.Equal(MatchLevel.Team, sel.Level);
+        Assert.Single(sel.Images);
+    }
+
+    [Fact]
+    public void Sub_competition_is_tried_before_competition()
+    {
+        Img("P/competition/100/a.png");
+        Img("P/competition/101/b.png");
+        var sel = Resolve(Ctx(comp: 100, sub: 101));
+        Assert.EndsWith("b.png", sel.Images.Single());
+    }
+
+    [Fact]
+    public void Most_specific_wins_across_packs_and_ties_go_to_first_folder()
+    {
+        Img("A/competition/100/a.png");
+        Img("B/team/2430/b.png");
+        Img("C/team/2430/c.png");
+        var sel = Resolve(Ctx());
+        Assert.Equal("B", sel.Pack.Folder);
+        Assert.Equal(MatchLevel.Team, sel.Level);
+    }
+
+    [Fact]
+    public void Folders_starting_with_underscore_are_ignored()
+    {
+        Img("_off/team/2430/a.png");
+        Assert.Null(Resolve(Ctx()));
+    }
+
+    [Fact]
+    public void Empty_folders_and_non_images_do_not_match()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "P/team/2430"));
+        Write("P/team/2430/readme.txt", "x");
+        Img("P/default/a.jpg");
+        Assert.Equal(MatchLevel.Default, Resolve(Ctx()).Level);
+    }
+
+    [Fact]
+    public void Mix_mode_pairs_team_set_with_competition_partners()
+    {
+        Write("P/pack.json", "{ \"name\": \"x\", \"mode\": \"mix\", \"mixTeamShare\": 50 }");
+        Img("P/team/2430/t1.png");
+        Img("P/competition/100/c1.png");
+        var sel = Resolve(Ctx());
+        Assert.Equal(MatchLevel.Team, sel.Level);
+        Assert.NotNull(sel.Partner);
+        Assert.Equal(50, sel.Pack.MixTeamShare);
+    }
+
+    [Fact]
+    public void Mix_mode_partner_can_come_from_another_pack()
+    {
+        Write("Club/pack.json", "{ \"mode\": \"mix\" }");
+        Img("Club/team/2430/t1.png");
+        Img("League/competition/100/c1.png");
+        var sel = Resolve(Ctx());
+        Assert.Equal("League", sel.Partner.Pack.Folder);
+    }
+
+    [Fact]
+    public void Replace_mode_has_no_partner()
+    {
+        Img("P/team/2430/t1.png");
+        Img("P/competition/100/c1.png");
+        Assert.Null(Resolve(Ctx()).Partner);
+    }
+
+    [Fact]
+    public void Broken_pack_json_falls_back_to_defaults()
+    {
+        var warnings = new List<string>();
+        Write("P/pack.json", "{ not json");
+        Img("P/default/a.png");
+        var packs = PackLibrary.Load(_root, warnings.Add);
+        Assert.Single(warnings);
+        Assert.Equal(PackMode.Replace, packs[0].Mode);
+    }
+
+    [Fact]
+    public void Fill_cycles_in_filename_order()
+    {
+        var sel = new Selection { Images = new[] { "a", "b", "c" } };
+        Assert.Equal(new[] { "a", "b", "c", "a", "b" }, SlotFiller.Fill(sel, 5, 60, false, 0));
+    }
+
+    [Fact]
+    public void Fill_mix_respects_share()
+    {
+        var partner = new Selection { Images = new[] { "p" } };
+        var sel = new Selection { Images = new[] { "t" }, Partner = partner };
+        var slots = SlotFiller.Fill(sel, 100, 60, false, 0);
+        Assert.Equal(60, slots.Count(s => s == "t"));
+        Assert.Equal(40, slots.Count(s => s == "p"));
+        // Spread out, not 60 then 40.
+        Assert.Contains("p", slots.Take(5));
+    }
+
+    [Fact]
+    public void Fill_mix_extremes()
+    {
+        var sel = new Selection { Images = new[] { "t" }, Partner = new Selection { Images = new[] { "p" } } };
+        Assert.All(SlotFiller.Fill(sel, 10, 100, false, 0), s => Assert.Equal("t", s));
+        Assert.All(SlotFiller.Fill(sel, 10, 0, false, 0), s => Assert.Equal("p", s));
+    }
+
+    [Fact]
+    public void Fit_letterboxes_wide_image_into_taller_canvas()
+    {
+        // 4x1 red image into 4x4 canvas on blue background.
+        var src = Enumerable.Repeat(new byte[] { 255, 0, 0, 255 }, 4).SelectMany(x => x).ToArray();
+        var dst = ImageFit.Contain(src, 4, 1, 4, 4, (0, 0, 255, 255));
+        int Px(int x, int y) => (y * 4 + x) * 4;
+        Assert.Equal(0, dst[Px(0, 0)]);       // bottom row is background
+        Assert.Equal(255, dst[Px(0, 0) + 2]);
+        Assert.Equal(255, dst[Px(0, 1)]);     // middle row is the image
+    }
+
+    [Fact]
+    public void Fit_stretches_when_aspect_is_close()
+    {
+        var src = Enumerable.Repeat(new byte[] { 10, 20, 30, 255 }, 100 * 10).SelectMany(x => x).ToArray();
+        var dst = ImageFit.Contain(src, 100, 10, 101, 10, (0, 0, 0, 255));
+        Assert.All(Enumerable.Range(0, 101 * 10), i => Assert.Equal(10, dst[i * 4]));
+    }
+
+    [Fact]
+    public void Background_parses_hex_or_samples_top_left()
+    {
+        Assert.Equal(((byte)0x12, (byte)0x34, (byte)0x56, (byte)255), ImageFit.Background("#123456", null, 0, 0));
+        // 1x2 image, bottom-up rows: row 0 = bottom (black), row 1 = top (white-ish).
+        var src = new byte[] { 0, 0, 0, 255, 200, 201, 202, 255 };
+        Assert.Equal(((byte)200, (byte)201, (byte)202, (byte)255), ImageFit.Background("auto", src, 1, 2));
+    }
+}

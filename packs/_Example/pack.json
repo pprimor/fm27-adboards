@@ -1,0 +1,9 @@
+{
+  "name": "Example pack",
+  "author": "FM Adboards",
+  "version": "1.0",
+  "game": "FM27",
+  "mode": "mix",
+  "mixTeamShare": 60,
+  "background": "auto"
+}

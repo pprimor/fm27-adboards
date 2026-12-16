@@ -1,0 +1,347 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+
+namespace FMAdboards;
+
+// Pure logic: no Unity or IL2CPP types here, so it can be unit-tested with plain .NET.
+
+/// <summary>IDs of the match whose boards are being built. 0 or negative means "unknown".</summary>
+public sealed class MatchContext
+{
+    public int TeamId { get; }
+    public int CompetitionId { get; }
+    public int SubCompetitionId { get; }
+    public int NationId { get; }
+    public int StadiumId { get; }
+
+    public MatchContext(int teamId, int competitionId, int subCompetitionId, int nationId, int stadiumId)
+    {
+        TeamId = teamId; CompetitionId = competitionId; SubCompetitionId = subCompetitionId; NationId = nationId; StadiumId = stadiumId;
+    }
+
+    /// <summary>Competition IDs to try, most specific first (sub-competition, then competition).</summary>
+    public IEnumerable<int> CompetitionIds()
+    {
+        if (SubCompetitionId > 0) yield return SubCompetitionId;
+        if (CompetitionId > 0 && CompetitionId != SubCompetitionId) yield return CompetitionId;
+    }
+
+    public override string ToString() =>
+        $"Team {TeamId} · Competition {CompetitionId}" +
+        (SubCompetitionId > 0 && SubCompetitionId != CompetitionId ? $" (sub {SubCompetitionId})" : "") +
+        $" · Nation {NationId} · Stadium {StadiumId}";
+}
+
+/// <summary>Lower value = more specific = wins.</summary>
+public enum MatchLevel
+{
+    ExclusiveCompetition = 1,
+    TeamCompetition = 2,
+    Team = 3,
+    Stadium = 4,
+    Competition = 5,
+    Default = 6,
+}
+
+public enum PackMode { Replace, Mix }
+
+public sealed class Pack
+{
+    public string Folder { get; init; }      // folder name, used for sorting and logs
+    public string Root { get; init; }        // absolute path
+    public string Name { get; init; }
+    public string Author { get; init; }
+    public string Version { get; init; }
+    public PackMode Mode { get; init; } = PackMode.Replace;
+    public int? MixTeamShare { get; init; }   // percent of boards that go to the team set in mix mode
+    public string Background { get; init; }   // "#RRGGBB", or null/"auto" = sample the image's corner
+}
+
+/// <summary>A resolved set of images for one match.</summary>
+public sealed class Selection
+{
+    public Pack Pack { get; init; }
+    public MatchLevel Level { get; init; }
+    public string Folder { get; init; }
+    public IReadOnlyList<string> Images { get; init; }
+
+    /// <summary>Competition partner set mixed in with a team set (mix mode only).</summary>
+    public Selection Partner { get; init; }
+
+    public string Describe()
+    {
+        var s = $"pack '{Pack.Folder}' ({Level}: {Path.GetRelativePath(Pack.Root, Folder)})";
+        if (Partner != null)
+            s += $" + pack '{Partner.Pack.Folder}' ({Partner.Level}: {Path.GetRelativePath(Partner.Pack.Root, Partner.Folder)})";
+        return s;
+    }
+}
+
+public static class PackLibrary
+{
+    static readonly string[] ImageExtensions = { ".png", ".jpg", ".jpeg" };
+
+    /// <summary>Reads every pack folder under <paramref name="packsDir"/>, sorted by folder name.</summary>
+    public static List<Pack> Load(string packsDir, Action<string> warn)
+    {
+        var packs = new List<Pack>();
+        if (string.IsNullOrEmpty(packsDir) || !Directory.Exists(packsDir)) return packs;
+
+        foreach (var dir in Directory.GetDirectories(packsDir).OrderBy(d => Path.GetFileName(d), StringComparer.OrdinalIgnoreCase))
+        {
+            var folder = Path.GetFileName(dir);
+            if (folder.StartsWith(".") || folder.StartsWith("_")) continue; // "_disabled" convention
+
+            var pack = new Pack { Folder = folder, Root = dir, Name = folder };
+            var manifest = Path.Combine(dir, "pack.json");
+            if (File.Exists(manifest))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(manifest),
+                        new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+                    var r = doc.RootElement;
+                    pack = new Pack
+                    {
+                        Folder = folder,
+                        Root = dir,
+                        Name = Str(r, "name") ?? folder,
+                        Author = Str(r, "author"),
+                        Version = Str(r, "version"),
+                        Mode = string.Equals(Str(r, "mode"), "mix", StringComparison.OrdinalIgnoreCase) ? PackMode.Mix : PackMode.Replace,
+                        MixTeamShare = r.TryGetProperty("mixTeamShare", out var m) && m.TryGetInt32(out var mv) ? Math.Clamp(mv, 0, 100) : null,
+                        Background = Str(r, "background"),
+                    };
+                }
+                catch (Exception e)
+                {
+                    warn?.Invoke($"Pack '{folder}': pack.json is invalid ({e.Message}); using defaults.");
+                }
+            }
+            packs.Add(pack);
+        }
+        return packs;
+    }
+
+    /// <summary>
+    /// Picks the most specific image set for the match across all packs.
+    /// Ties at the same level go to the pack whose folder sorts first. Returns null if nothing matches.
+    /// </summary>
+    public static Selection Resolve(IReadOnlyList<Pack> packs, MatchContext ctx)
+    {
+        Selection best = null;
+        foreach (var pack in packs)
+        {
+            var sel = ResolveInPack(pack, ctx);
+            if (sel != null && (best == null || sel.Level < best.Level)) best = sel;
+        }
+        if (best == null) return null;
+
+        if (best.Pack.Mode == PackMode.Mix && best.Level is MatchLevel.TeamCompetition or MatchLevel.Team)
+        {
+            // Partner set: the competition set from the same pack first, otherwise from any pack.
+            var partner = CompetitionSet(best.Pack, ctx, exclusiveOnly: false)
+                          ?? packs.Where(p => p != best.Pack).Select(p => CompetitionSet(p, ctx, false)).FirstOrDefault(s => s != null);
+            if (partner != null)
+                return new Selection { Pack = best.Pack, Level = best.Level, Folder = best.Folder, Images = best.Images, Partner = partner };
+        }
+        return best;
+    }
+
+    static Selection ResolveInPack(Pack pack, MatchContext ctx)
+    {
+        // 1. Exclusive competition takes over the ground.
+        var exclusive = CompetitionSet(pack, ctx, exclusiveOnly: true);
+        if (exclusive != null) return exclusive;
+
+        if (ctx.TeamId > 0)
+        {
+            var teamDir = Path.Combine(pack.Root, "team", ctx.TeamId.ToString());
+            // 2. Team + competition.
+            foreach (var c in ctx.CompetitionIds())
+            {
+                var s = Set(pack, MatchLevel.TeamCompetition, Path.Combine(teamDir, "competition", c.ToString()));
+                if (s != null) return s;
+            }
+            // 3. Team.
+            var t = Set(pack, MatchLevel.Team, teamDir);
+            if (t != null) return t;
+        }
+
+        // 4. Stadium.
+        if (ctx.StadiumId > 0)
+        {
+            var s = Set(pack, MatchLevel.Stadium, Path.Combine(pack.Root, "stadium", ctx.StadiumId.ToString()));
+            if (s != null) return s;
+        }
+
+        // 5. Competition.
+        var comp = CompetitionSet(pack, ctx, exclusiveOnly: false);
+        if (comp != null) return comp;
+
+        // 6. Default.
+        return Set(pack, MatchLevel.Default, Path.Combine(pack.Root, "default"));
+    }
+
+    static Selection CompetitionSet(Pack pack, MatchContext ctx, bool exclusiveOnly)
+    {
+        foreach (var c in ctx.CompetitionIds())
+        {
+            var dir = Path.Combine(pack.Root, "competition", c.ToString());
+            var exclusive = IsExclusive(dir);
+            if (exclusiveOnly && !exclusive) continue;
+            var s = Set(pack, exclusive ? MatchLevel.ExclusiveCompetition : MatchLevel.Competition, dir);
+            if (s != null) return s;
+        }
+        return null;
+    }
+
+    static bool IsExclusive(string dir)
+    {
+        var f = Path.Combine(dir, "competition.json");
+        if (!File.Exists(f)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(f),
+                new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            return doc.RootElement.TryGetProperty("exclusive", out var e) && e.ValueKind == JsonValueKind.True;
+        }
+        catch { return false; }
+    }
+
+    static Selection Set(Pack pack, MatchLevel level, string dir)
+    {
+        var images = Images(dir);
+        return images.Count == 0 ? null : new Selection { Pack = pack, Level = level, Folder = dir, Images = images };
+    }
+
+    /// <summary>Images directly inside <paramref name="dir"/> (not subfolders), in filename order.</summary>
+    public static List<string> Images(string dir)
+    {
+        if (!Directory.Exists(dir)) return new List<string>();
+        return Directory.GetFiles(dir)
+            .Where(f => ImageExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()) && !Path.GetFileName(f).StartsWith("."))
+            .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    static string Str(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+}
+
+public static class SlotFiller
+{
+    /// <summary>
+    /// Assigns an image to each of the game's <paramref name="slots"/> board slots.
+    /// Replace mode cycles through the set. Mix mode spreads the team and partner sets evenly
+    /// with <paramref name="teamShare"/> percent going to the team set.
+    /// </summary>
+    public static List<string> Fill(Selection sel, int slots, int teamShare, bool shuffle, int seed)
+    {
+        var result = new List<string>(slots);
+        if (sel == null || slots <= 0) return result;
+
+        var team = Order(sel.Images, shuffle, seed);
+        if (sel.Partner == null)
+        {
+            for (int i = 0; i < slots; i++) result.Add(team[i % team.Count]);
+            return result;
+        }
+
+        var partner = Order(sel.Partner.Images, shuffle, seed + 1);
+        double share = Math.Clamp(teamShare, 0, 100) / 100.0;
+        int t = 0, p = 0;
+        for (int i = 0; i < slots; i++)
+        {
+            // Take from the team set while it is behind its target share (Bresenham-style spread).
+            bool takeTeam = share >= 1 || (share > 0 && t < Math.Round((i + 1) * share));
+            if (takeTeam) result.Add(team[t++ % team.Count]);
+            else result.Add(partner[p++ % partner.Count]);
+        }
+        return result;
+    }
+
+    static List<string> Order(IReadOnlyList<string> images, bool shuffle, int seed)
+    {
+        var list = images.ToList();
+        if (!shuffle) return list;
+        var rng = new Random(seed);
+        for (int i = list.Count - 1; i > 0; i--)
+        {
+            int j = rng.Next(i + 1);
+            (list[i], list[j]) = (list[j], list[i]);
+        }
+        return list;
+    }
+}
+
+public static class ImageFit
+{
+    /// <summary>
+    /// Scales an RGBA32 image (rows bottom-up, as Unity stores them) into a <paramref name="tw"/>×<paramref name="th"/>
+    /// canvas, keeping its aspect ratio (unless within 2%, then stretched) and filling the rest with <paramref name="bg"/>. Bilinear sampling.
+    /// </summary>
+    public static byte[] Contain(byte[] src, int sw, int sh, int tw, int th, (byte r, byte g, byte b, byte a) bg)
+    {
+        // Aspect ratios within 2%: stretch to fill instead of leaving thin bars.
+        bool stretch = !NeedsLetterbox(sw, sh, tw, th);
+        var dst = new byte[tw * th * 4];
+        for (int i = 0; i < dst.Length; i += 4) { dst[i] = bg.r; dst[i + 1] = bg.g; dst[i + 2] = bg.b; dst[i + 3] = bg.a; }
+
+        double scale = Math.Min((double)tw / sw, (double)th / sh);
+        double kx = stretch ? (double)tw / sw : scale, ky = stretch ? (double)th / sh : scale;
+        int w = stretch ? tw : Math.Max(1, (int)Math.Round(sw * scale)), h = stretch ? th : Math.Max(1, (int)Math.Round(sh * scale));
+        int ox = (tw - w) / 2, oy = (th - h) / 2;
+
+        for (int y = 0; y < h; y++)
+        {
+            double sy = Math.Clamp((y + 0.5) / ky - 0.5, 0, sh - 1);
+            int y0 = (int)sy, y1 = Math.Min(y0 + 1, sh - 1);
+            double fy = sy - y0;
+            for (int x = 0; x < w; x++)
+            {
+                double sx = Math.Clamp((x + 0.5) / kx - 0.5, 0, sw - 1);
+                int x0 = (int)sx, x1 = Math.Min(x0 + 1, sw - 1);
+                double fx = sx - x0;
+                int d = ((y + oy) * tw + (x + ox)) * 4;
+                for (int c = 0; c < 4; c++)
+                {
+                    double top = src[(y0 * sw + x0) * 4 + c] * (1 - fx) + src[(y0 * sw + x1) * 4 + c] * fx;
+                    double bot = src[(y1 * sw + x0) * 4 + c] * (1 - fx) + src[(y1 * sw + x1) * 4 + c] * fx;
+                    double v = top * (1 - fy) + bot * fy;
+                    // Composite over the background so transparent logos sit on the board colour.
+                    dst[d + c] = (byte)Math.Round(v);
+                }
+                byte a = dst[d + 3];
+                if (a < 255)
+                {
+                    for (int c = 0; c < 3; c++)
+                    {
+                        byte bgc = c == 0 ? bg.r : c == 1 ? bg.g : bg.b;
+                        dst[d + c] = (byte)Math.Round((dst[d + c] * a + bgc * (255 - a)) / 255.0);
+                    }
+                    dst[d + 3] = 255;
+                }
+            }
+        }
+        return dst;
+    }
+
+    /// <summary>Parses "#RRGGBB"; otherwise returns the colour of the image's top-left pixel (opaque).</summary>
+    public static (byte r, byte g, byte b, byte a) Background(string spec, byte[] src, int sw, int sh)
+    {
+        if (!string.IsNullOrEmpty(spec) && spec.StartsWith("#") && spec.Length == 7 &&
+            int.TryParse(spec.AsSpan(1), System.Globalization.NumberStyles.HexNumber, null, out var rgb))
+            return ((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
+        if (src == null || src.Length < 4) return (255, 255, 255, 255);
+        int i = ((sh - 1) * sw) * 4; // top-left (rows are bottom-up)
+        return src[i + 3] < 128 ? ((byte)255, (byte)255, (byte)255, (byte)255) : (src[i], src[i + 1], src[i + 2], (byte)255);
+    }
+
+    /// <summary>True when the aspect ratios differ by more than 2% (small differences are just stretched).</summary>
+    public static bool NeedsLetterbox(int sw, int sh, int tw, int th) =>
+        Math.Abs((double)sw / sh - (double)tw / th) / ((double)tw / th) > 0.02;
+}
