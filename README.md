@@ -28,7 +28,7 @@ BepInEx/plugins/FMAdboards/
 
 Start the game and check `BepInEx/LogOutput.log` for `FM Adboards 0.1.1 loaded`.
 
-In FM's preferences, turn off **real-world advertising** if it is on. Otherwise those boards may be shown instead.
+The game can also show sponsored ads of its own on some boards (served by a third-party ad service). FM Adboards can't control those yet, and FM has no setting to turn them off: **Preferences → Third Party → Targeted Advertising** only decides whether they are personalised.
 
 ## Packs
 
@@ -135,6 +135,11 @@ Zip the pack folder. Users unzip it into `packs/`. Real company logos are tradem
 - Both the stand boards and the touchline boards are replaced (set `PitchSide = false` to keep the game's touchline boards). At grounds that play **video** ads on the touchline (the Premier League, for example), the plugin switches the touchline to printed boards when a pack covers the match, so the pack fills it too. Set `ReplaceVideoBoards = false` to keep the video ads.
 - The competition logo boards the game adds on its own are left alone.
 - Only the home team's boards are chosen. Away teams don't affect them.
+- The touchline uses one image per board texture the game has there, which is often only a few. The rest of a folder's images come round in later matches.
+
+## Known conflicts
+
+- **Stadium replacement mods** (such as Stadium Injection): at a ground that one of these replaces with a custom 3D stadium, the custom model's own boards are shown and FM's boards are hidden, including the ones this plugin fills. You get one or the other at a given ground. The log still says `Applied 10/10 boards`, because the swap happens before the stadium is replaced. Grounds the stadium mod leaves alone are not affected.
 
 ## Build
 
