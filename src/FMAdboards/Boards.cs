@@ -30,10 +30,26 @@ internal static class Boards
     // Set when a pack covers the coming match, so the game builds printed touchline boards instead of video ones.
     internal static bool SuppressVideo;
 
-    internal static bool PackCovers(MatchContext ctx)
+    // Which steps the game has run for the current match, so the log shows the order and anything skipped.
+    static bool _matchStarted, _standsDone, _pitchDone;
+
+    /// <summary>
+    /// Called when the match details arrive, before any boards are built. Chooses the match's images here,
+    /// so the touchline boards can use them even if the game sets those up before the stand boards.
+    /// Returns true if a pack covers the match.
+    /// </summary>
+    internal static bool BeginMatch(MatchContext ctx)
     {
+        if (_matchStarted && _sel != null && !_pitchDone && Plugin.PitchSide.Value)
+            Plugin.Log.LogWarning("[pitch] The last match never set up its touchline boards (SetupBoards was not called), " +
+                                  "so they kept the game's own images.");
+
+        _matchStarted = true; _standsDone = false; _pitchDone = false;
         var packs = PackLibrary.Load(PacksDir(), null);
-        return packs.Count > 0 && PackLibrary.Resolve(packs, ctx) != null;
+        _sel = packs.Count == 0 ? null : PackLibrary.Resolve(packs, ctx);
+        _seed = HashCode.Combine(ctx.TeamId, ctx.CompetitionId, DateTime.Now.Ticks);
+        Plugin.Log.LogInfo($"Match details: {ctx} · " + (_sel != null ? $"using {_sel.Describe()}" : "no pack matches"));
+        return _sel != null;
     }
 
     internal static string PacksDir() =>
@@ -63,7 +79,9 @@ internal static class Boards
 
         var packs = PackLibrary.Load(PacksDir(), Plugin.Log.LogWarning);
         var sel = packs.Count == 0 ? null : PackLibrary.Resolve(packs, ctx);
+        if (!_matchStarted) _seed = HashCode.Combine(ctx.TeamId, ctx.CompetitionId, DateTime.Now.Ticks);
         _sel = sel;
+        _standsDone = true;
         if (sel == null)
         {
             Restore(list, originals);
@@ -80,7 +98,6 @@ internal static class Boards
         }
 
         int share = sel.Pack.MixTeamShare ?? Plugin.MixTeamShare.Value;
-        _seed = HashCode.Combine(ctx.TeamId, ctx.CompetitionId, DateTime.Now.Ticks);
         var plan = SlotFiller.Fill(sel, count, share, Plugin.Shuffle.Value, _seed, _shown);
         _shown += count;
 
@@ -104,19 +121,42 @@ internal static class Boards
     /// </summary>
     internal static void ApplyPitchSide(Il2CppGeneric.List<Material> mats)
     {
-        if (_sel == null || mats == null || mats.Count == 0 || !Plugin.PitchSide.Value) return;
-        int n = mats.Count;
+        _pitchDone = true;
+        int count = mats?.Count ?? 0;
+        Plugin.Log.LogInfo($"[pitch] SetupBoards: {count} board materials · match details seen={_matchStarted} · " +
+                           $"stand boards done={_standsDone}");
+        if (!Plugin.PitchSide.Value) { Plugin.Log.LogInfo("[pitch] PitchSide is off in the config; touchline left alone."); return; }
+        if (_sel == null) { Plugin.Log.LogInfo("[pitch] No pack covers this match; touchline left alone."); return; }
+        if (count == 0) { Plugin.Log.LogWarning("[pitch] The game passed no touchline materials; nothing to replace."); return; }
+        int n = count;
         int baseId = Shader.PropertyToID("_BaseMap"), twoId = Shader.PropertyToID("_AdTexture2");
 
         // The game's distinct textures, in first-use order.
         var distinct = new SCG.List<IntPtr>();
         var names = new SCG.List<string>();
+        int noProps = 0, video = 0;
         for (int i = 0; i < n; i++)
+        {
+            var m = mats[i];
+            if (m == null || (!m.HasProperty(baseId) && !m.HasProperty(twoId))) { noProps++; continue; }
             foreach (var id in new[] { baseId, twoId })
             {
-                var t = mats[i] != null && mats[i].HasProperty(id) ? mats[i].GetTexture(id) : null;
-                if (t != null && !Ours.Contains(t.Pointer) && !distinct.Contains(t.Pointer)) { distinct.Add(t.Pointer); names.Add(t.name); }
+                var t = m.HasProperty(id) ? m.GetTexture(id) : null;
+                if (t == null || Ours.Contains(t.Pointer) || distinct.Contains(t.Pointer)) continue;
+                if (t.TryCast<Texture2D>() == null) { video++; continue; } // a render texture: video boards
+                distinct.Add(t.Pointer); names.Add(t.name);
             }
+        }
+        if (noProps > 0)
+            Plugin.Log.LogWarning($"[pitch] {noProps}/{n} materials have neither _BaseMap nor _AdTexture2 " +
+                                  $"(shader: {mats[0]?.shader?.name ?? "?"}); those boards are left alone.");
+        if (video > 0)
+            Plugin.Log.LogWarning($"[pitch] {video} touchline textures are video (render textures); those boards are left alone.");
+        if (distinct.Count == 0)
+        {
+            Plugin.Log.LogWarning("[pitch] Found no printed touchline images to replace.");
+            return;
+        }
 
         int share = _sel.Pack.MixTeamShare ?? Plugin.MixTeamShare.Value;
         // Continue after the stand boards (same seed, so a shuffled set keeps one order per match).
@@ -278,7 +318,7 @@ internal static class Boards
 
             var sb = new StringBuilder();
             sb.AppendLine("FM Adboards: board template");
-            sb.AppendLine($"Written {DateTime.Now:yyyy-MM-dd HH:mm} by FM Adboards {Plugin.Version}.");
+            sb.AppendLine($"Written {DateTime.Now:yyyy-MM-dd HH:mm} by FM Adboards {Plugin.Build}.");
             sb.AppendLine();
             sb.AppendLine("Board image sizes seen (width x height in pixels : count):");
             foreach (var kv in sizes) sb.AppendLine($"  {kv.Key} : {kv.Value}");

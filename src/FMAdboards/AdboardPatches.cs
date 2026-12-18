@@ -44,9 +44,10 @@ internal static class AdboardPatches
         try
         {
             Boards.SuppressVideo = false;
-            if (!Plugin.Enabled.Value || !Plugin.ReplaceVideoBoards.Value || !Plugin.PitchSide.Value) return;
+            if (!Plugin.Enabled.Value) return;
             var ctx = new MatchContext(teamId, competitionId, subCompetitionId, nationId, StadiumId(__instance));
-            Boards.SuppressVideo = Boards.PackCovers(ctx);
+            bool covered = Boards.BeginMatch(ctx);
+            Boards.SuppressVideo = covered && Plugin.ReplaceVideoBoards.Value && Plugin.PitchSide.Value;
         }
         catch (Exception e)
         {

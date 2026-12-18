@@ -13,7 +13,9 @@ public class Plugin : BasePlugin
 {
     public const string Guid = "io.github.pprimor.fmadboards";
     public const string Name = "FM Adboards";
-    public const string Version = "0.1.1";
+    public const string Version = "0.1.2";
+    /// <summary>What the log and templates show; carries the test-build suffix BepInEx's version field may not accept.</summary>
+    public const string Build = "0.1.2-test1";
 
     internal static new ManualLogSource Log;
     internal static ConfigEntry<bool> Enabled;
@@ -54,7 +56,7 @@ public class Plugin : BasePlugin
 
         if (!Enabled.Value)
         {
-            Log.LogInfo($"{Name} {Version} is disabled in the config; the game's own boards are used.");
+            Log.LogInfo($"{Name} {Build} is disabled in the config; the game's own boards are used.");
             return;
         }
 
@@ -63,7 +65,7 @@ public class Plugin : BasePlugin
             var harmony = new Harmony(Guid);
             harmony.PatchAll(typeof(AdboardPatches));
             if (DiagnoseVideoBoards.Value) harmony.PatchAll(typeof(VideoDiagnostics));
-            Log.LogInfo($"{Name} {Version} loaded. Packs folder: {Boards.PacksDir()}");
+            Log.LogInfo($"{Name} {Build} loaded. Packs folder: {Boards.PacksDir()}");
         }
         catch (Exception e)
         {
