@@ -15,7 +15,7 @@ public class Plugin : BasePlugin
     public const string Name = "FM Adboards";
     public const string Version = "0.1.2";
     /// <summary>What the log and templates show; carries the test-build suffix BepInEx's version field may not accept.</summary>
-    public const string Build = "0.1.2-test1";
+    public const string Build = "0.1.2-test2";
 
     internal static new ManualLogSource Log;
     internal static ConfigEntry<bool> Enabled;
@@ -24,6 +24,7 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<bool> Shuffle;
     internal static ConfigEntry<bool> ReplaceVideoBoards;
     internal static ConfigEntry<bool> DiagnoseVideoBoards;
+    internal static ConfigEntry<bool> DiagnosePitchSide;
     internal static ConfigEntry<int> MixTeamShare;
     internal static ConfigEntry<bool> PitchSide;
     internal static string PluginDir;
@@ -42,6 +43,8 @@ public class Plugin : BasePlugin
             "next to FMAdboards.dll. Use this to make boards that fit. Turn it off again afterwards.");
         DiagnoseVideoBoards = Config.Bind("Tools", "DiagnoseVideoBoards", false,
             "Developer aid: log how the pitch-side video boards are set up and save snapshots of them to 'templates'.");
+        DiagnosePitchSide = Config.Bind("Tools", "DiagnosePitchSide", false,
+            "Developer aid: log which steps build the touchline boards, as lines starting with [diag].");
         Shuffle = Config.Bind("Boards", "Shuffle", false,
             "Shuffle the boards for each match. Off = boards go round in filename order (2 before 10), each match continuing where the last stopped.");
         PitchSide = Config.Bind("Boards", "PitchSide", true,
@@ -65,6 +68,7 @@ public class Plugin : BasePlugin
             var harmony = new Harmony(Guid);
             harmony.PatchAll(typeof(AdboardPatches));
             if (DiagnoseVideoBoards.Value) harmony.PatchAll(typeof(VideoDiagnostics));
+            if (DiagnosePitchSide.Value) harmony.PatchAll(typeof(PitchDiagnostics));
             Log.LogInfo($"{Name} {Build} loaded. Packs folder: {Boards.PacksDir()}");
         }
         catch (Exception e)

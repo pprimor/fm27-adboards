@@ -113,7 +113,30 @@ internal static class AdboardPatches
     {
         try
         {
-            if (Plugin.Enabled.Value) Boards.ApplyPitchSide(boardMaterials);
+            if (Plugin.Enabled.Value) Boards.ApplyPitchSide(boardMaterials, "SetupBoards");
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogError($"Swapping pitch-side boards failed; the game's own are used for them. {e}");
+        }
+    }
+
+    /// <summary>
+    /// On Windows the game's build inlines SetupBoards into AllAdsLoaded, so the patch above never runs there.
+    /// AllAdsLoaded builds the touchline (PlaceAdPrefabs), then the stand boards, then hands the touchline
+    /// materials to the controller; afterwards they are in m_boardMaterials. Where SetupBoards is a real call
+    /// (macOS) it has already run by now, and this does nothing.
+    /// </summary>
+    [HarmonyPatch(typeof(AdboardsGenerator), nameof(AdboardsGenerator.AllAdsLoaded))]
+    [HarmonyPostfix]
+    static void AfterAllAdsLoaded(AdboardsGenerator __instance)
+    {
+        try
+        {
+            if (!Plugin.Enabled.Value || Boards.PitchDone) return;
+            var mats = __instance.m_boardMaterials;
+            if (mats == null || mats.Count == 0) return; // nothing placed yet; SetupBoards or a later call will handle it
+            Boards.ApplyPitchSide(mats, "AllAdsLoaded");
         }
         catch (Exception e)
         {

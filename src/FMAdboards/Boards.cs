@@ -33,6 +33,9 @@ internal static class Boards
     // Which steps the game has run for the current match, so the log shows the order and anything skipped.
     static bool _matchStarted, _standsDone, _pitchDone;
 
+    /// <summary>True once the current match's touchline boards have been handled (by either hook).</summary>
+    internal static bool PitchDone => _pitchDone;
+
     /// <summary>
     /// Called when the match details arrive, before any boards are built. Chooses the match's images here,
     /// so the touchline boards can use them even if the game sets those up before the stand boards.
@@ -41,8 +44,8 @@ internal static class Boards
     internal static bool BeginMatch(MatchContext ctx)
     {
         if (_matchStarted && _sel != null && !_pitchDone && Plugin.PitchSide.Value)
-            Plugin.Log.LogWarning("[pitch] The last match never set up its touchline boards (SetupBoards was not called), " +
-                                  "so they kept the game's own images.");
+            Plugin.Log.LogWarning("[pitch] The last match never set up its touchline boards (neither SetupBoards nor " +
+                                  "AllAdsLoaded reached the plugin), so they kept the game's own images.");
 
         _matchStarted = true; _standsDone = false; _pitchDone = false;
         var packs = PackLibrary.Load(PacksDir(), null);
@@ -119,11 +122,11 @@ internal static class Boards
     /// each piece. To keep the joins matching, each of the game's textures maps to one pack image everywhere
     /// it is used. The images continue the plan after the stand boards, so the two rows differ.
     /// </summary>
-    internal static void ApplyPitchSide(Il2CppGeneric.List<Material> mats)
+    internal static void ApplyPitchSide(Il2CppGeneric.List<Material> mats, string source)
     {
         _pitchDone = true;
         int count = mats?.Count ?? 0;
-        Plugin.Log.LogInfo($"[pitch] SetupBoards: {count} board materials · match details seen={_matchStarted} · " +
+        Plugin.Log.LogInfo($"[pitch] {source}: {count} board materials · match details seen={_matchStarted} · " +
                            $"stand boards done={_standsDone}");
         if (!Plugin.PitchSide.Value) { Plugin.Log.LogInfo("[pitch] PitchSide is off in the config; touchline left alone."); return; }
         if (_sel == null) { Plugin.Log.LogInfo("[pitch] No pack covers this match; touchline left alone."); return; }
