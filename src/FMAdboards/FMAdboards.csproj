@@ -10,7 +10,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>FMAdboards</AssemblyName>
     <RootNamespace>FMAdboards</RootNamespace>
-    <Version>0.1.2-test2</Version>
+    <Version>0.1.2-test10</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -30,6 +30,7 @@
     <Reference Include="Il2CppInterop.Common"><HintPath>$(Core)/Il2CppInterop.Common.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cppmscorlib"><HintPath>$(Interop)/Il2Cppmscorlib.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="FM.Graphics"><HintPath>$(Interop)/FM.Graphics.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SI.Data"><HintPath>$(Interop)/SI.Data.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(Interop)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.ImageConversionModule"><HintPath>$(Interop)/UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>

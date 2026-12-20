@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using FM.Graphics;
 using FM.Graphics.StadiumBuilder;
 using HarmonyLib;
@@ -72,7 +73,63 @@ internal static class AdboardPatches
     /// Each step also logs the flag (with Tools.DiagnoseVideoBoards on), to show where the game decides.
     /// </summary>
     [HarmonyPatch(typeof(AdboardsGenerator), nameof(AdboardsGenerator.LoadAdsFromOptions)), HarmonyPrefix]
-    static void BeforeLoadAdsFromOptions(AdboardsGenerator __instance) => KeepPrinted(__instance, "LoadAdsFromOptions");
+    static void BeforeLoadAdsFromOptions(AdboardsGenerator __instance)
+    {
+        KeepPrinted(__instance, "LoadAdsFromOptions");
+        if (Boards.SuppressVideo) ClearForcedLed();
+    }
+
+    /// <summary>
+    /// The competition's ad data (ProcessedAdRecords.ForceLEDAds, e.g. the Premier League's) forces video, and with
+    /// it the LED hoardings, inside LoadAdsFromOptions through ApplyExtendedOptions. On Windows ApplyExtendedOptions
+    /// is inlined, so the postfix on it above never runs: the game then builds 2.6 m LED hoardings at the printed
+    /// boards' 7.5 m spacing (short boards with gaps). So the prefix above switches those entries off while
+    /// LoadAdsFromOptions runs, and this puts them back when it returns, however it returns.
+    /// </summary>
+    [HarmonyPatch(typeof(AdboardsGenerator), nameof(AdboardsGenerator.LoadAdsFromOptions)), HarmonyFinalizer]
+    static void FinallyLoadAdsFromOptions() => RestoreForcedLed();
+
+    static readonly System.Collections.Generic.List<(SI.Data.ProcessedAdRecords records, int id)> ClearedLed = new();
+
+    static void ClearForcedLed()
+    {
+        try
+        {
+            var all = Resources.FindObjectsOfTypeAll(Il2CppType.Of<SI.Data.ProcessedAdRecords>());
+            int assets = 0;
+            foreach (var o in all)
+            {
+                var records = o.TryCast<SI.Data.ProcessedAdRecords>();
+                var force = records?.ForceLEDAds;
+                if (force == null) continue;
+                assets++;
+                var keys = new System.Collections.Generic.List<int>();
+                var dict = force.m_dictionary;
+                if (dict != null) foreach (var kv in dict) keys.Add(kv.Key);
+                foreach (var key in keys)
+                    if (force[key]) { force[key] = false; ClearedLed.Add((records, key)); }
+            }
+            if (Plugin.DiagnoseVideoBoards.Value)
+                Plugin.Log.LogInfo($"[video] ForceLEDAds: {assets} ad data asset(s), cleared for ids " +
+                                   (ClearedLed.Count == 0 ? "(none)" : string.Join(",", ClearedLed.Select(c => c.id))) +
+                                   " while LoadAdsFromOptions runs.");
+            else if (ClearedLed.Count > 0)
+                Plugin.Log.LogInfo($"Kept printed touchline hoardings: the competition's ad data asks for LED boards " +
+                                   $"({ClearedLed.Count} entries), ignored while the boards load.");
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogWarning($"[video] Could not read the ad data's LED settings: {e.Message}");
+        }
+    }
+
+    static void RestoreForcedLed()
+    {
+        if (ClearedLed.Count == 0) return;
+        try { foreach (var (records, id) in ClearedLed) records.ForceLEDAds[id] = true; }
+        catch (Exception e) { Plugin.Log.LogWarning($"[video] Could not restore the ad data's LED settings: {e.Message}"); }
+        finally { ClearedLed.Clear(); }
+    }
     [HarmonyPatch(typeof(AdboardsGenerator), nameof(AdboardsGenerator.TryProceedWithAdLoading)), HarmonyPrefix]
     static void BeforeTryProceed(AdboardsGenerator __instance) => KeepPrinted(__instance, "TryProceedWithAdLoading");
     [HarmonyPatch(typeof(AdboardsGenerator), nameof(AdboardsGenerator.AllAdsLoaded)), HarmonyPrefix]
@@ -104,6 +161,27 @@ internal static class AdboardPatches
     {
         if (Plugin.DiagnoseVideoBoards.Value) Plugin.Log.LogInfo($"[video] AllowVideoAds read: {__result}");
         if (Boards.SuppressVideo) __result = false;
+    }
+
+    /// <summary>
+    /// On Windows, ApplyExtendedOptions is inlined into LoadAdsFromOptions, so a competition that forces video
+    /// (the Premier League) still gets the video render texture and video provider, and the touchline controller
+    /// is subscribed to the provider. Each time the next video ad starts, OnAdChanged puts the render texture back
+    /// on the touchline materials, over the printed boards. While we have switched this match to printed boards,
+    /// skip it. (It runs through the provider's event, so it cannot be inlined away. On macOS no provider is
+    /// created then, and it never runs.)
+    /// </summary>
+    [HarmonyPatch(typeof(AdboardController), nameof(AdboardController.OnAdChanged))]
+    [HarmonyPrefix]
+    static bool BeforeOnAdChanged()
+    {
+        if (!Boards.SuppressVideo) return true;
+        if (!Boards.VideoBlockLogged)
+        {
+            Boards.VideoBlockLogged = true;
+            Plugin.Log.LogInfo("Kept the touchline on printed boards: the game's video ads were still loaded and are ignored.");
+        }
+        return false;
     }
 
     /// <summary>The touchline boards are set up after the stand boards; their materials each hold one game texture.</summary>

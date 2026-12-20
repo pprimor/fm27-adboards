@@ -29,6 +29,8 @@ internal static class Boards
 
     // Set when a pack covers the coming match, so the game builds printed touchline boards instead of video ones.
     internal static bool SuppressVideo;
+    // Logged once per match when the game's video ad changes are skipped (see AdboardPatches.BeforeOnAdChanged).
+    internal static bool VideoBlockLogged;
 
     // Which steps the game has run for the current match, so the log shows the order and anything skipped.
     static bool _matchStarted, _standsDone, _pitchDone;
@@ -47,7 +49,7 @@ internal static class Boards
             Plugin.Log.LogWarning("[pitch] The last match never set up its touchline boards (neither SetupBoards nor " +
                                   "AllAdsLoaded reached the plugin), so they kept the game's own images.");
 
-        _matchStarted = true; _standsDone = false; _pitchDone = false;
+        _matchStarted = true; _standsDone = false; _pitchDone = false; VideoBlockLogged = false;
         var packs = PackLibrary.Load(PacksDir(), null);
         _sel = packs.Count == 0 ? null : PackLibrary.Resolve(packs, ctx);
         _seed = HashCode.Combine(ctx.TeamId, ctx.CompetitionId, DateTime.Now.Ticks);
