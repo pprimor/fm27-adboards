@@ -8,7 +8,7 @@ Boards come from **packs**: plain folders of PNG/JPG files, organised by team, c
 - Competition partner boards, either instead of club boards or mixed with them.
 - Falls back to the game's own boards when no pack matches, or when anything goes wrong.
 
-> Tested on macOS (Apple Silicon) with FM27 27.0.1. It is plain BepInEx 6 IL2CPP code and should work on Windows, but that has not been tested yet. Reports welcome.
+> Tested on macOS (Apple Silicon) with FM27 27.0.1. On Windows, players have confirmed it works on Steam and Game Pass (FM27 27.2.1), at grounds with printed and with video touchline boards. Reports welcome.
 
 ## Install
 
@@ -26,7 +26,7 @@ BepInEx/plugins/FMAdboards/
     _Example/          ← disabled (starts with _). Rename to "Example" to try it.
 ```
 
-Start the game and check `BepInEx/LogOutput.log` for `FM Adboards 0.1.1 loaded`.
+Start the game and check `BepInEx/LogOutput.log` for `FM Adboards 0.1.2 loaded`.
 
 The game can also show sponsored ads of its own on some boards (served by a third-party ad service). FM Adboards can't control those yet, and FM has no setting to turn them off: **Preferences → Third Party → Targeted Advertising** only decides whether they are personalised.
 
@@ -129,6 +129,7 @@ Zip the pack folder. Users unzip it into `packs/`. Real company logos are tradem
 | `ReplaceVideoBoards` | `true` | Where the touchline plays video ads, switch it to printed boards when a pack covers the match. |
 | `PitchSide` | `true` | Also replace the touchline boards, not just the stand boards. |
 | `DiagnoseVideoBoards` | `false` | Developer aid: log how the touchline video boards are set up and save snapshots to `templates/`. |
+| `DiagnosePitchSide` | `false` | Developer aid: log which steps build the touchline boards, as `[diag]` lines. |
 
 ## Limits
 
@@ -139,7 +140,7 @@ Zip the pack folder. Users unzip it into `packs/`. Real company logos are tradem
 
 ## Known conflicts
 
-- **Stadium replacement mods** (such as Stadium Injection): at a ground that one of these replaces with a custom 3D stadium, the custom model's own boards are shown and FM's boards are hidden, including the ones this plugin fills. You get one or the other at a given ground. The log still says `Applied 10/10 boards`, because the swap happens before the stadium is replaced. Grounds the stadium mod leaves alone are not affected.
+- **Stadium replacement mods** (such as Stadium Injection, or BassyBoyYT's 3D stadiums): at a ground that one of these replaces with a custom 3D stadium, the custom model's own boards are shown and FM's boards are hidden, including the ones this plugin fills. You get one or the other at a given ground. The log still says `Applied 10/10 boards`, because the swap happens before the stadium is replaced. Grounds the stadium mod leaves alone are not affected.
 
 ## Build
 
