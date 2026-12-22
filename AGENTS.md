@@ -127,8 +127,10 @@ The build needs an install where BepInEx has run once (`BepInEx/interop/`). On m
   builds sent to reporters.
 - Check `LogOutput.log` for `FM Adboards <Build> loaded`, the `Match:` line, and
   `Applied n/n boards`.
-- Known conflict: stadium replacement mods (Stadium Injection) hide FM's boards at grounds they
-  replace, even though the log says the boards were applied.
+- Known conflict: stadium replacement mods (Stadium Injection) hide FM's stands, and so the stand
+  boards, at grounds they replace, even though the log says the boards were applied. FM's touchline
+  boards stay and get the pack (confirmed on Windows with 0.1.2). Boards built into the custom model
+  are not reached (issue #2).
 
 ## Sources
 - FMMatchLens: https://github.com/osnsyc/FMMatchLens (README, CONTRIBUTING)

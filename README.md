@@ -140,7 +140,7 @@ Zip the pack folder. Users unzip it into `packs/`. Real company logos are tradem
 
 ## Known conflicts
 
-- **Stadium replacement mods** (such as Stadium Injection, or BassyBoyYT's 3D stadiums): at a ground that one of these replaces with a custom 3D stadium, the custom model's own boards are shown and FM's boards are hidden, including the ones this plugin fills. You get one or the other at a given ground. The log still says `Applied 10/10 boards`, because the swap happens before the stadium is replaced. Grounds the stadium mod leaves alone are not affected.
+- **Stadium replacement mods** (such as Stadium Injection, or BassyBoyYT's 3D stadiums): at a ground that one of these replaces with a custom 3D stadium, FM's stands are hidden, and with them the stand boards. The touchline boards stay, and the pack fills them (needs 0.1.2 or later on Windows). Boards built into the custom model itself keep their own images. If Stadium Injection's `DisableAdboards` setting is on, it hides the touchline boards too. The log still says `Applied 10/10 boards` for the stand boards, because the swap happens before the stadium is replaced. Grounds the stadium mod leaves alone are not affected.
 
 ## Build
 
