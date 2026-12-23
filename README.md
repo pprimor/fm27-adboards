@@ -154,6 +154,10 @@ tools/package.sh          # builds dist/FMAdboards-vX.Y.Z.zip
 
 On macOS `FM27_BEPINEX` defaults to the Steam location of `FM27-BepInEx`.
 
+## Support
+
+FM Adboards is free and always will be. If it made your matchdays better, you can [buy me a coffee on Ko-fi](https://ko-fi.com/pprimor).
+
 ## License
 
 MIT. See `LICENSE`.
