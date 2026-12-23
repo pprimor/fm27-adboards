@@ -315,6 +315,79 @@ public static class SlotFiller
     }
 }
 
+/// <summary>
+/// The touchline is one strip of ads drawn across board pieces. Each piece shows two of the game's textures
+/// (_BaseMap, then _AdTexture2), and an ad that straddles a join is the second texture of one piece and the
+/// first of the next. The game reuses a handful of textures along the whole strip, so planning one image per
+/// texture repeats them; this numbers the ads along the strip instead, so each gets its own image.
+/// </summary>
+public static class TouchlineStrip
+{
+    /// <summary>The ad slot each piece's first and second texture shows (-1 for none), and the number of ads.</summary>
+    public sealed class Slots
+    {
+        public Slots(int[] baseSlot, int[] twoSlot, int ads) { BaseSlot = baseSlot; TwoSlot = twoSlot; Ads = ads; }
+        public int[] BaseSlot { get; }
+        public int[] TwoSlot { get; }
+        public int Ads { get; }
+    }
+
+    /// <summary>
+    /// <paramref name="pieces"/> are the board pieces in the game's order, each with keys of its two textures
+    /// (0 = none; pass 0 for the second when the piece shows one ad). A piece's first texture continues the
+    /// previous piece's ad when the keys match; its second texture is always the next ad, even when the game
+    /// gave both the same texture (it picks textures at random, so neighbouring ads can share one).
+    /// </summary>
+    public static Slots Number(IReadOnlyList<(long baseTex, long twoTex)> pieces)
+    {
+        int n = pieces.Count, ads = 0;
+        var bs = new int[n];
+        var ts = new int[n];
+        long prevTex = 0;
+        int prevSlot = -1;
+        for (int i = 0; i < n; i++)
+        {
+            var (b, t) = pieces[i];
+            bs[i] = b == 0 ? -1 : prevTex != 0 && b == prevTex ? prevSlot : ads++;
+            ts[i] = t == 0 ? -1 : ads++;
+            if (t != 0) { prevTex = t; prevSlot = ts[i]; }
+            else if (b != 0) { prevTex = b; prevSlot = bs[i]; }
+            else { prevTex = 0; prevSlot = -1; }
+        }
+        return new Slots(bs, ts, ads);
+    }
+
+    /// <summary>
+    /// Reorders <paramref name="plan"/> so no image follows itself, keeping every image's number of turns and
+    /// otherwise the plan's order. <paramref name="left"/> counts the repeats that could not be avoided
+    /// (one image making up more than half the plan).
+    /// </summary>
+    public static List<string> AvoidRepeats(List<string> plan, out int left)
+    {
+        left = 0;
+        var rest = new List<string>(plan);
+        var result = new List<string>(plan.Count);
+        string last = null;
+        while (rest.Count > 0)
+        {
+            // An image that needs every other remaining place must go now, or it will end up next to itself.
+            var counts = new Dictionary<string, int>();
+            foreach (var x in rest) counts[x] = counts.TryGetValue(x, out var c) ? c + 1 : 1;
+            string forced = null;
+            int most = 0;
+            foreach (var kv in counts)
+                if (kv.Key != last && kv.Value > rest.Count - kv.Value && kv.Value > most) { forced = kv.Key; most = kv.Value; }
+            int pick = forced != null ? rest.IndexOf(forced) : -1;
+            for (int i = 0; pick < 0 && i < rest.Count; i++) if (rest[i] != last) pick = i;
+            if (pick < 0) { pick = 0; left++; }
+            last = rest[pick];
+            result.Add(last);
+            rest.RemoveAt(pick);
+        }
+        return result;
+    }
+}
+
 public static class ImageFit
 {
     /// <summary>

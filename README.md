@@ -63,7 +63,7 @@ The **home team** decides. For each match the plugin uses the first of these tha
 
 With several packs installed, the most specific match across all of them wins. If two packs match at the same level, the pack whose folder name sorts first wins. The log says which pack and folder were used.
 
-The game has a fixed number of board slots per match (on a standard ground, 5 on the stands and 5 along the touchline). If a set has fewer images than slots, they repeat in order. If it has more, the next match carries on where the last one stopped, so every image gets its turn.
+The game has a fixed number of board slots per match (on a standard ground, 5 on the stands and about 40 ads along the touchline). If a set has fewer images than slots, they repeat in order. If it has more, the next match carries on where the last one stopped, so every image gets its turn.
 
 Where the game has a sub-competition (a stage or group of a competition), its ID is tried before the main competition ID.
 
@@ -136,7 +136,7 @@ Zip the pack folder. Users unzip it into `packs/`. Real company logos are tradem
 - Both the stand boards and the touchline boards are replaced (set `PitchSide = false` to keep the game's touchline boards). At grounds that play **video** ads on the touchline (the Premier League, for example), the plugin switches the touchline to printed boards when a pack covers the match, so the pack fills it too. Set `ReplaceVideoBoards = false` to keep the video ads.
 - The competition logo boards the game adds on its own are left alone.
 - Only the home team's boards are chosen. Away teams don't affect them.
-- The touchline uses one image per board texture the game has there, which is often only a few. The rest of a folder's images come round in later matches.
+- Along the touchline, each ad on the strip gets its own image, and the same image never appears on two ads in a row (unless one image is more than half of what's shown, as in a set with a single image). On a standard ground that is around 40 ads, so most sets show all their images in one match.
 
 ## Known conflicts
 

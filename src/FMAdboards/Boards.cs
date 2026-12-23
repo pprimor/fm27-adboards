@@ -121,8 +121,9 @@ internal static class Boards
     /// <summary>
     /// Pitch-side boards: one material per board piece, showing game textures in _BaseMap and _AdTexture2.
     /// The ads run as a continuous strip across the pieces, so an ad that straddles a join is drawn half by
-    /// each piece. To keep the joins matching, each of the game's textures maps to one pack image everywhere
-    /// it is used. The images continue the plan after the stand boards, so the two rows differ.
+    /// each piece. The game reuses a few textures along the whole strip, so the ads are numbered by position
+    /// (TouchlineStrip) and each gets its own image, with no image next to itself; both halves of a straddling
+    /// ad get the same one. The images continue the plan after the stand boards, so the two rows differ.
     /// </summary>
     internal static void ApplyPitchSide(Il2CppGeneric.List<Material> mats, string source)
     {
@@ -163,30 +164,97 @@ internal static class Boards
             return;
         }
 
+        // Number the ads along the strip, so each gets its own image (#6). If that fails, fall back to
+        // one image per game texture, which keeps the joins matching but repeats the game's few textures.
+        int[] baseSlot = new int[n], twoSlot = new int[n];
+        int slots;
+        bool strip = false;
+        try
+        {
+            var pieces = new SCG.List<(long, long)>(n);
+            int hasTwoId = AdboardsGenerator.s_hasTwoAdsProperty;
+            for (int i = 0; i < n; i++)
+            {
+                var m = mats[i];
+                // A piece that shows one ad keeps a stale second texture; it is not the next ad.
+                bool one = m != null && m.HasProperty(hasTwoId) && m.GetFloat(hasTwoId) < 0.5f;
+                pieces.Add((Key(m, baseId), one ? 0 : Key(m, twoId)));
+            }
+            var s = TouchlineStrip.Number(pieces);
+            if (Plugin.DiagnosePitchSide.Value) LogStrip(mats, baseId, twoId, s);
+            if (s.Ads == 0) throw new InvalidOperationException("no ads found along the strip");
+            baseSlot = s.BaseSlot; twoSlot = s.TwoSlot; slots = s.Ads; strip = true;
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogWarning($"[pitch] Could not follow the touchline strip ({e.Message}); " +
+                                  "using one image per game texture instead.");
+            for (int i = 0; i < n; i++)
+            {
+                baseSlot[i] = distinct.IndexOf((IntPtr)Key(mats[i], baseId));
+                twoSlot[i] = distinct.IndexOf((IntPtr)Key(mats[i], twoId));
+            }
+            slots = distinct.Count;
+        }
+
         int share = _sel.Pack.MixTeamShare ?? Plugin.MixTeamShare.Value;
         // Continue after the stand boards (same seed, so a shuffled set keeps one order per match).
-        var plan = SlotFiller.Fill(_sel, distinct.Count, share, Plugin.Shuffle.Value, _seed, _shown);
-        _shown += distinct.Count;
-        var map = new SCG.Dictionary<IntPtr, string>();
-        for (int k = 0; k < distinct.Count; k++) map[distinct[k]] = plan[k];
+        var plan = SlotFiller.Fill(_sel, slots, share, Plugin.Shuffle.Value, _seed, _shown);
+        _shown += slots;
+        int repeats = 0;
+        if (strip) plan = TouchlineStrip.AvoidRepeats(plan, out repeats);
 
         int applied = 0;
         for (int i = 0; i < n; i++)
         {
             var m = mats[i];
             if (m == null) continue;
-            if (Swap(m, baseId, map)) applied++;
-            Swap(m, twoId, map);
+            if (Swap(m, baseId, baseSlot[i], plan)) applied++;
+            Swap(m, twoId, twoSlot[i], plan);
         }
+        if (strip)
+            Plugin.Log.LogInfo($"[pitch] Touchline strip: {slots} ads over {n} pieces, " +
+                               $"{plan.Distinct().Count()} different images" +
+                               (repeats > 0 ? $", {repeats} unavoidable repeats (one image is over half the set)" : "") +
+                               ". Order: " + string.Join(", ", plan.Select(Path.GetFileNameWithoutExtension)));
         Plugin.Log.LogInfo($"Applied {applied}/{n} pitch-side boards ({distinct.Count} images: " +
                            string.Join(", ", names) + " replaced) from " + _sel.Describe() + ".");
     }
 
-    static bool Swap(Material m, int prop, SCG.Dictionary<IntPtr, string> map)
+    /// <summary>Developer aid: each touchline piece's own game textures, shader layout values, and the slots we gave it.</summary>
+    static void LogStrip(Il2CppGeneric.List<Material> mats, int baseId, int twoId, TouchlineStrip.Slots s)
     {
-        if (!m.HasProperty(prop)) return false;
+        try
+        {
+            string Name(Material m, int id) => m != null && m.HasProperty(id) ? m.GetTexture(id)?.name ?? "null" : "-";
+            string F(Material m, int id) => m != null && m.HasProperty(id) ? m.GetFloat(id).ToString("0.###") : "-";
+            var sb = new StringBuilder($"[diag] strip: {s.Ads} ads numbered over {mats.Count} pieces (piece: offset/indent/boardSize base | two -> slots)");
+            for (int i = 0; i < mats.Count; i++)
+            {
+                var m = mats[i];
+                sb.Append($"\n    [{i}] {F(m, AdboardsGenerator.s_offsetProperty)}/{F(m, AdboardsGenerator.s_indentProperty)}" +
+                          $"/{F(m, AdboardsGenerator.s_boardSizeProperty)} {Name(m, baseId)} | {Name(m, twoId)} -> {s.BaseSlot[i]}/{s.TwoSlot[i]}");
+            }
+            Plugin.Log.LogInfo(sb.ToString());
+        }
+        catch (Exception e) { Plugin.Log.LogWarning($"[diag] strip: {e.Message}"); }
+    }
+
+    /// <summary>The game's printed texture in a material property, as a key (0 for none, video, or one of ours).</summary>
+    static long Key(Material m, int prop)
+    {
+        if (m == null || !m.HasProperty(prop)) return 0;
+        var t = m.GetTexture(prop);
+        if (t == null || Ours.Contains(t.Pointer) || t.TryCast<Texture2D>() == null) return 0;
+        return t.Pointer.ToInt64();
+    }
+
+    static bool Swap(Material m, int prop, int slot, SCG.List<string> plan)
+    {
+        if (slot < 0 || slot >= plan.Count || !m.HasProperty(prop)) return false;
         var orig = m.GetTexture(prop);
-        if (orig == null || !map.TryGetValue(orig.Pointer, out var path)) return false;
+        if (orig == null || Ours.Contains(orig.Pointer)) return false;
+        var path = plan[slot];
         var like = orig.TryCast<Texture2D>();
         if (like == null) return false; // a render texture: video boards, leave them alone
         if (Plugin.DumpTemplates.Value) DumpOne(like);

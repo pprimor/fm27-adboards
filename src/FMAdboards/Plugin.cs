@@ -13,9 +13,9 @@ public class Plugin : BasePlugin
 {
     public const string Guid = "io.github.pprimor.fmadboards";
     public const string Name = "FM Adboards";
-    public const string Version = "0.1.2";
+    public const string Version = "0.1.3";
     /// <summary>What the log and templates show; carries the test-build suffix BepInEx's version field may not accept.</summary>
-    public const string Build = "0.1.2";
+    public const string Build = "0.1.3";
 
     internal static new ManualLogSource Log;
     internal static ConfigEntry<bool> Enabled;
