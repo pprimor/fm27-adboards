@@ -43,7 +43,8 @@ public enum MatchLevel
     Team = 3,
     Stadium = 4,
     Competition = 5,
-    Default = 6,
+    Nation = 6,
+    Default = 7,
 }
 
 public enum PackMode { Replace, Mix }
@@ -71,13 +72,22 @@ public sealed class Selection
     /// <summary>Competition partner set mixed in with a team set (mix mode only).</summary>
     public Selection Partner { get; init; }
 
+    /// <summary>
+    /// Nation or default set that takes the team share when a competition set won and the team has no boards
+    /// (mix mode only). This selection stays the competition's, so its pack's settings still apply.
+    /// </summary>
+    public Selection Filler { get; init; }
+
     public string Describe()
     {
-        var s = $"pack '{Pack.Folder}' ({Level}: {Path.GetRelativePath(Pack.Root, Folder)})";
-        if (Partner != null)
-            s += $" + pack '{Partner.Pack.Folder}' ({Partner.Level}: {Path.GetRelativePath(Partner.Pack.Root, Partner.Folder)})";
+        var s = DescribeSet(this);
+        if (Partner != null) s += " + " + DescribeSet(Partner);
+        if (Filler != null) s += " + " + DescribeSet(Filler);
         return s;
     }
+
+    static string DescribeSet(Selection s) =>
+        $"pack '{s.Pack.Folder}' ({s.Level}: {Path.GetRelativePath(s.Pack.Root, s.Folder)})";
 }
 
 public static class PackLibrary
@@ -148,6 +158,16 @@ public static class PackLibrary
             if (partner != null)
                 return new Selection { Pack = best.Pack, Level = best.Level, Folder = best.Folder, Images = best.Images, Partner = partner };
         }
+        if (best.Pack.Mode == PackMode.Mix && best.Level == MatchLevel.Competition)
+        {
+            // The team has no boards: its share goes to the nation's set, or to a default set.
+            // At each level, the same pack first, then any other pack.
+            var order = packs.Where(p => p == best.Pack).Concat(packs.Where(p => p != best.Pack)).ToList();
+            var filler = order.Select(p => NationSet(p, ctx)).FirstOrDefault(s => s != null)
+                         ?? order.Select(DefaultSet).FirstOrDefault(s => s != null);
+            if (filler != null)
+                return new Selection { Pack = best.Pack, Level = best.Level, Folder = best.Folder, Images = best.Images, Filler = filler };
+        }
         return best;
     }
 
@@ -182,9 +202,20 @@ public static class PackLibrary
         var comp = CompetitionSet(pack, ctx, exclusiveOnly: false);
         if (comp != null) return comp;
 
-        // 6. Default.
-        return Set(pack, MatchLevel.Default, Path.Combine(pack.Root, "default"));
+        // 6. Nation, then 7. Default.
+        return NationSet(pack, ctx) ?? DefaultSet(pack);
     }
+
+    /// <summary>
+    /// Boards for clubs from the match's nation. A nation and its men's national team share an ID, so when the home
+    /// team is the nation itself this is skipped: the national team shouldn't get boards meant for clubs.
+    /// </summary>
+    static Selection NationSet(Pack pack, MatchContext ctx) =>
+        ctx.NationId <= 0 || ctx.NationId == ctx.TeamId
+            ? null
+            : Set(pack, MatchLevel.Nation, Path.Combine(pack.Root, "nation", ctx.NationId.ToString()));
+
+    static Selection DefaultSet(Pack pack) => Set(pack, MatchLevel.Default, Path.Combine(pack.Root, "default"));
 
     static Selection CompetitionSet(Pack pack, MatchContext ctx, bool exclusiveOnly)
     {
@@ -272,7 +303,7 @@ public static class SlotFiller
     /// <summary>
     /// Assigns an image to each of the game's <paramref name="slots"/> board slots.
     /// Replace mode cycles through the set. Mix mode spreads the team and partner sets evenly
-    /// with <paramref name="teamShare"/> percent going to the team set.
+    /// with <paramref name="teamShare"/> percent going to the team set (or to the set filling in for it).
     /// <paramref name="offset"/> is how many slots earlier calls already filled: the sets continue from there,
     /// so a set with more images than slots takes turns across matches instead of always showing its first images.
     /// </summary>
@@ -282,14 +313,17 @@ public static class SlotFiller
         if (sel == null || slots <= 0) return result;
         offset = Math.Max(0, offset);
 
-        var team = Order(sel.Images, shuffle, seed);
-        if (sel.Partner == null)
+        // When a nation or default set fills in for the team, the winning competition set is the partner.
+        var teamSet = sel.Filler ?? sel;
+        var partnerSet = sel.Filler != null ? sel : sel.Partner;
+        var team = Order(teamSet.Images, shuffle, seed);
+        if (partnerSet == null)
         {
             for (int i = 0; i < slots; i++) result.Add(team[(int)((offset + i) % team.Count)]);
             return result;
         }
 
-        var partner = Order(sel.Partner.Images, shuffle, seed + 1);
+        var partner = Order(partnerSet.Images, shuffle, seed + 1);
         double share = Math.Clamp(teamShare, 0, 100) / 100.0;
         // After n slots the team set has had TeamSlots(n) of them (Bresenham-style spread, so the sets alternate).
         long TeamSlots(long n) => share >= 1 ? n : share <= 0 ? 0 : (long)Math.Round(n * share);

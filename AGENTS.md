@@ -51,7 +51,7 @@ replacers) have settled on.
   install and uninstall cleanly. Leave a disabled example pack in place. Ours: `packs/`, `_` prefix
   turns a pack off.
 - **Most specific match wins, with a fallback file.** ManagerPortrait uses `<id>.png`, then
-  `manager.png`. We use team+competition, then team, stadium, competition, default. Keep the
+  `manager.png`. We use team+competition, then team, stadium, competition, nation, default. Keep the
   cascade documented in one place (README) and covered by tests.
 - **IDs come from the log.** Mods tell users to read the IDs from `LogOutput.log` (or FM's "show
   screen IDs" preference) rather than an external database. Keep the per-match `Match:` log line

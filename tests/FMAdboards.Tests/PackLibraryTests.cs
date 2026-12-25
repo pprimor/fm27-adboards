@@ -29,7 +29,7 @@ public sealed class PackLibraryTests : IDisposable
         File.WriteAllText(path, text);
     }
 
-    static MatchContext Ctx(int team = 2430, int comp = 100, int sub = 0, int stadium = 77) => new(team, comp, sub, 0, stadium);
+    static MatchContext Ctx(int team = 2430, int comp = 100, int sub = 0, int stadium = 77, int nation = 0) => new(team, comp, sub, nation, stadium);
 
     Selection Resolve(MatchContext ctx) => PackLibrary.Resolve(PackLibrary.Load(_root, null), ctx);
 
@@ -131,6 +131,110 @@ public sealed class PackLibraryTests : IDisposable
         Img("P/team/2430/t1.png");
         Img("P/competition/100/c1.png");
         Assert.Null(Resolve(Ctx()).Partner);
+    }
+
+    void Mix(string pack) => Write(pack + "/pack.json", "{ \"mode\": \"mix\", \"mixTeamShare\": 50 }");
+
+    [Fact]
+    public void Nation_sits_between_competition_and_default()
+    {
+        Img("P/default/a.png");
+        Assert.Equal(MatchLevel.Default, Resolve(Ctx(nation: 765)).Level);
+        Img("P/nation/765/a.png");
+        Assert.Equal(MatchLevel.Nation, Resolve(Ctx(nation: 765)).Level);
+        Img("P/competition/100/a.png");
+        Assert.Equal(MatchLevel.Competition, Resolve(Ctx(nation: 765)).Level);
+    }
+
+    [Fact]
+    public void National_team_skips_nation_boards()
+    {
+        Img("P/nation/765/a.png");
+        Img("P/default/a.png");
+        Assert.Equal(MatchLevel.Default, Resolve(Ctx(team: 765, nation: 765)).Level);
+    }
+
+    [Fact]
+    public void Unknown_nation_is_ignored()
+    {
+        Img("P/nation/0/a.png");
+        Img("P/default/a.png");
+        Assert.Equal(MatchLevel.Default, Resolve(Ctx()).Level);
+    }
+
+    [Fact]
+    public void Mix_competition_is_filled_from_nation_before_default()
+    {
+        Mix("P");
+        Img("P/competition/100/c.png");
+        Img("P/nation/765/n.png");
+        Img("P/default/d.png");
+        var sel = Resolve(Ctx(nation: 765));
+        Assert.Equal(MatchLevel.Competition, sel.Level);
+        Assert.Equal(MatchLevel.Nation, sel.Filler.Level);
+        Assert.Null(sel.Partner);
+    }
+
+    [Fact]
+    public void Mix_competition_is_filled_from_default_without_nation()
+    {
+        Mix("P");
+        Img("P/competition/100/c.png");
+        Img("P/default/d.png");
+        Assert.Equal(MatchLevel.Default, Resolve(Ctx(nation: 765)).Filler.Level);
+    }
+
+    [Fact]
+    public void Mix_national_team_is_filled_from_default()
+    {
+        Mix("P");
+        Img("P/competition/100/c.png");
+        Img("P/nation/765/n.png");
+        Img("P/default/d.png");
+        Assert.Equal(MatchLevel.Default, Resolve(Ctx(team: 765, nation: 765)).Filler.Level);
+    }
+
+    [Fact]
+    public void Nation_in_another_pack_beats_default_in_the_same_pack()
+    {
+        Mix("A");
+        Img("A/competition/100/c.png");
+        Img("A/default/d.png");
+        Img("B/nation/765/n.png");
+        var sel = Resolve(Ctx(nation: 765));
+        Assert.Equal("B", sel.Filler.Pack.Folder);
+        // The competition's pack stays in charge of the share.
+        Assert.Equal("A", sel.Pack.Folder);
+        Assert.Equal(50, sel.Pack.MixTeamShare);
+    }
+
+    [Fact]
+    public void Replace_competition_has_no_filler()
+    {
+        Img("P/competition/100/c.png");
+        Img("P/default/d.png");
+        Assert.Null(Resolve(Ctx()).Filler);
+    }
+
+    [Fact]
+    public void Exclusive_competition_has_no_filler()
+    {
+        Mix("P");
+        Img("P/competition/100/c.png");
+        Write("P/competition/100/competition.json", "{ \"exclusive\": true }");
+        Img("P/default/d.png");
+        var sel = Resolve(Ctx());
+        Assert.Equal(MatchLevel.ExclusiveCompetition, sel.Level);
+        Assert.Null(sel.Filler);
+    }
+
+    [Fact]
+    public void Fill_gives_the_filler_the_team_share()
+    {
+        var sel = new Selection { Images = new[] { "c" }, Filler = new Selection { Images = new[] { "n" } } };
+        var slots = SlotFiller.Fill(sel, 100, 60, false, 0);
+        Assert.Equal(60, slots.Count(s => s == "n"));
+        Assert.Equal(40, slots.Count(s => s == "c"));
     }
 
     [Fact]

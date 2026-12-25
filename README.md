@@ -2,7 +2,7 @@
 
 A BepInEx plugin for **Football Manager 27** that puts your own images on the pitch-side ad boards in the 3D match engine.
 
-Boards come from **packs**: plain folders of PNG/JPG files, organised by team, competition or stadium ID. Anyone can make a pack for their club, league or ground and share it as a zip. The plugin never touches game files, so it keeps working after game updates.
+Boards come from **packs**: plain folders of PNG/JPG files, organised by team, competition, stadium or nation ID. Anyone can make a pack for their club, league or ground and share it as a zip. The plugin never touches game files, so it keeps working after game updates.
 
 - Club boards for your team's home matches, with different sets per competition if you want (league vs cup).
 - Competition partner boards, either instead of club boards or mixed with them.
@@ -43,6 +43,7 @@ packs/
     competition/<compId>/*.png            ← competition partners
     competition/<compId>/competition.json ← optional: { "exclusive": true }
     stadium/<stadiumId>/*.png
+    nation/<nationId>/*.png               ← clubs from this country without a better match
     default/*.png                         ← optional: every match without a better match
 ```
 
@@ -59,7 +60,10 @@ The **home team** decides. For each match the plugin uses the first of these tha
 3. **Home team**: `team/<id>/`.
 4. **Stadium**: `stadium/<id>/`.
 5. **Competition**: `competition/<id>/`.
-6. **Default**: `default/`.
+6. **Nation**: `nation/<id>/`, for clubs from that country.
+7. **Default**: `default/`.
+
+A country and its men's national team share the same ID in FM. National teams never use `nation/<id>/`, which is meant for clubs: give them their own boards in `team/<id>/`.
 
 With several packs installed, the most specific match across all of them wins. If two packs match at the same level, the pack whose folder name sorts first wins. The log says which pack and folder were used.
 
@@ -83,8 +87,8 @@ Where the game has a sub-competition (a stage or group of a competition), its ID
 
 | Key | Meaning |
 |---|---|
-| `mode` | `replace` (default): use one set. `mix`: when a team set is used, mix in the competition's partner set as well, like domestic cups where club sponsors and competition partners share the boards. The partner set comes from the same pack first, then any other pack. |
-| `mixTeamShare` | In `mix` mode, the percentage of boards that show the team set. Default 60 (from the config). |
+| `mode` | `replace` (default): use one set. `mix`: when a team set is used, mix in the competition's partner set as well, like domestic cups where club sponsors and competition partners share the boards. The partner set comes from the same pack first, then any other pack. If the team has no boards and a competition set is used, the team's share goes to `nation/<id>/`, or to `default/` if there isn't one, so a competition with few images doesn't repeat them all match. |
+| `mixTeamShare` | In `mix` mode, the percentage of boards that show the team set (or the nation or default set filling in for it). Default 60 (from the config). |
 | `background` | Colour for the empty space when an image has a different shape from the board, e.g. `"#FFFFFF"`. `auto` (default) takes the colour of the image's top-left pixel. |
 
 `pack.json` is optional. Without it a pack behaves as `replace`.
