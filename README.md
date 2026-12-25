@@ -98,7 +98,7 @@ Where the game has a sub-competition (a stage or group of a competition), its ID
 
 | Key | Meaning |
 |---|---|
-| `mode` | `replace` (default): use one set. `mix`: when a team set is used, mix in the competition's partner set as well, like domestic cups where club sponsors and competition partners share the boards. The partner set comes from the same pack first, then any other pack. If the team has no boards and a competition set is used, the team's share goes to `nation/<id>/`, or to `default/` if there isn't one, so a competition with few images doesn't repeat them all match. |
+| `mode` | `replace` (default): use one set. `mix`: when a team set is used, mix in the competition's partner set as well, like domestic cups where club sponsors and competition partners share the boards. The partner set comes from the same pack first, then any other pack. If the team has no boards and a competition set is used, the team's share goes to `nation/<id>/`, or to `default/` if there isn't one, so a competition with few images doesn't repeat them all match. It looks for a nation set in the same pack, then in any other pack, then for a default set in the same order. |
 | `mixTeamShare` | In `mix` mode, the percentage of boards that show the team set (or the nation or default set filling in for it). Default 60 (from the config). |
 | `background` | Colour for the empty space when an image has a different shape from the board, e.g. `"#FFFFFF"`. `auto` (default) takes the colour of the image's top-left pixel. |
 

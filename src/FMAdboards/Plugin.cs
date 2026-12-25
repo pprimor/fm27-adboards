@@ -53,7 +53,7 @@ public class Plugin : BasePlugin
             "At grounds where the game plays video ads along the touchline, switch them to printed boards when a pack " +
             "covers the match, so the pack's images go there too. Off = those grounds keep their video ads.");
         MixTeamShare = Config.Bind("Boards", "MixTeamShare", 60,
-            new ConfigDescription("In 'mix' packs: percentage of boards that show the club's sponsors; the rest show competition partners. " +
+            new ConfigDescription("In 'mix' packs: percentage of boards that show the club's sponsors (or the nation or default boards filling in for them); the rest show competition partners. " +
                                   "A pack's own \"mixTeamShare\" in pack.json overrides this.",
                 new AcceptableValueRange<int>(0, 100)));
 
