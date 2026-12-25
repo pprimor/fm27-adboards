@@ -49,6 +49,17 @@ packs/
 
 Every folder is optional. Images inside a folder are used in filename order, with numbers compared by value (`2.png` before `10.png`). Subfolders are not included in their parent (`team/2430/` does not pick up `team/2430/competition/…`).
 
+To show an image more often than the others, add `.xN` before the extension:
+
+```
+competition/11/
+  01-title-sponsor.x3.png   ← three turns for every one the others get
+  02-partner.png
+  03-partner.png
+```
+
+N goes from 1 to 10, and a name without `.xN` counts as 1. The repeats are spread out, and the image with the highest number comes first. In a `mix` pack, the numbers only compare images in the same folder; `mixTeamShare` still decides the split between the sets.
+
 A folder whose name starts with `_` or `.` is ignored. That is the easy way to switch a pack off.
 
 ### Which boards a match gets

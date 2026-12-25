@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace FMAdboards;
 
@@ -84,6 +85,17 @@ public sealed class Selection
         if (Partner != null) s += " + " + DescribeSet(Partner);
         if (Filler != null) s += " + " + DescribeSet(Filler);
         return s;
+    }
+
+    /// <summary>Messages for images in any of the sets whose .xN weight is out of range.</summary>
+    public IEnumerable<string> WeightProblems()
+    {
+        foreach (var set in new[] { this, Partner, Filler })
+            foreach (var image in set?.Images ?? Array.Empty<string>())
+            {
+                ImageWeight.Of(image, out var problem);
+                if (problem != null) yield return problem;
+            }
     }
 
     static string DescribeSet(Selection s) =>
@@ -298,6 +310,27 @@ public sealed class NaturalOrder : IComparer<string>
     }
 }
 
+/// <summary>How many turns an image gets per cycle: "sponsor.x3.png" gets three, a name without .xN gets one.</summary>
+public static class ImageWeight
+{
+    public const int Max = 10;
+    static readonly Regex Suffix = new(@"\.x([0-9]+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary><paramref name="problem"/> says what was wrong when the weight had to be corrected, otherwise null.</summary>
+    public static int Of(string path, out string problem)
+    {
+        problem = null;
+        var m = Suffix.Match(Path.GetFileNameWithoutExtension(path));
+        if (!m.Success) return 1;
+        // Too many digits for an int is just a very large weight.
+        int asked = int.TryParse(m.Groups[1].Value, out var n) ? n : int.MaxValue;
+        int weight = Math.Clamp(asked, 1, Max);
+        if (weight != asked)
+            problem = $"'{Path.GetFileName(path)}': the weight after .x must be 1 to {Max}; using {weight}.";
+        return weight;
+    }
+}
+
 public static class SlotFiller
 {
     /// <summary>
@@ -338,14 +371,65 @@ public static class SlotFiller
     static List<string> Order(IReadOnlyList<string> images, bool shuffle, int seed)
     {
         var list = images.ToList();
-        if (!shuffle) return list;
+        if (!shuffle) return Spread(list);
         var rng = new Random(seed);
         for (int i = list.Count - 1; i > 0; i--)
         {
             int j = rng.Next(i + 1);
             (list[i], list[j]) = (list[j], list[i]);
         }
-        return list;
+        return Spread(list);
+    }
+
+    /// <summary>
+    /// One full cycle of the set, with each image appearing as often as its weight and its turns spread out.
+    /// The cycle repeats, so its last and first images count as neighbours too: an image only follows itself
+    /// when it is more than half of the cycle. Without weights this is just the list.
+    /// </summary>
+    public static List<string> Spread(IReadOnlyList<string> images)
+    {
+        var weights = images.Select(p => ImageWeight.Of(p, out _)).ToArray();
+        int total = weights.Sum();
+        var cycle = new string[total];
+        // Heaviest first, while there is still room to space it evenly; the rest fill the gaps in list order.
+        foreach (var i in Enumerable.Range(0, images.Count).OrderByDescending(i => weights[i]))
+        {
+            int start = Array.IndexOf(cycle, null);
+            for (int k = 0; k < weights[i]; k++)
+            {
+                int at = (start + k * total / weights[i]) % total;
+                while (cycle[at] != null) at = (at + 1) % total;
+                cycle[at] = images[i];
+            }
+        }
+        // Several heavy images can still push one next to itself; swap those apart where a swap helps.
+        while (Repeats(cycle) > 0 && SwapOneRepeat(cycle)) { }
+        return cycle.ToList();
+    }
+
+    static int Repeats(string[] cycle)
+    {
+        int n = 0;
+        for (int i = 0; i < cycle.Length; i++) if (cycle[i] == cycle[(i + 1) % cycle.Length]) n++;
+        return n;
+    }
+
+    static bool SwapOneRepeat(string[] cycle)
+    {
+        int n = cycle.Length, before = Repeats(cycle);
+        for (int i = 0; i < n; i++)
+        {
+            int a = (i + 1) % n;
+            if (cycle[i] != cycle[a]) continue;
+            for (int d = 1; d < n; d++)
+            {
+                int b = (a + d) % n;
+                (cycle[a], cycle[b]) = (cycle[b], cycle[a]);
+                if (Repeats(cycle) < before) return true;
+                (cycle[a], cycle[b]) = (cycle[b], cycle[a]);
+            }
+        }
+        return false;
     }
 }
 

@@ -20,6 +20,8 @@ internal static class Boards
     // Loaded pack images, keyed by file + target size + modified time.
     static readonly SCG.Dictionary<string, Texture2D> Cache = new();
     static readonly SCG.HashSet<string> Dumped = new();
+    // Weight problems already logged, so each is reported once per game session.
+    static readonly SCG.HashSet<string> WeightWarned = new();
 
     // The current match's choice, made for the stand boards and reused for the pitch-side boards that are set up after them.
     static Selection _sel;
@@ -95,6 +97,9 @@ internal static class Boards
                 : "No pack matches this match; the game's own boards are used.");
             return;
         }
+
+        foreach (var problem in sel.WeightProblems())
+            if (WeightWarned.Add(problem)) Plugin.Log.LogWarning(problem);
 
         if (Plugin.ReplaceVideoBoards.Value && Plugin.PitchSide.Value && gen.UseAnimatedAds)
         {
