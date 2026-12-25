@@ -209,6 +209,61 @@ public sealed class PackLibraryTests : IDisposable
     }
 
     [Fact]
+    public void Filler_comes_from_the_competitions_own_pack_first()
+    {
+        Img("A/default/a.png");
+        Mix("B");
+        Img("B/competition/100/c.png");
+        Img("B/default/b.png");
+        var sel = Resolve(Ctx());
+        Assert.Equal("B", sel.Pack.Folder);
+        Assert.Equal("B", sel.Filler.Pack.Folder);
+    }
+
+    [Fact]
+    public void Mix_stadium_and_nation_sets_are_not_filled()
+    {
+        Mix("P");
+        Img("P/default/d.png");
+        Img("P/nation/765/n.png");
+        var nation = Resolve(Ctx(nation: 765));
+        Assert.Equal(MatchLevel.Nation, nation.Level);
+        Assert.Null(nation.Filler);
+        Img("P/stadium/77/s.png");
+        var stadium = Resolve(Ctx(nation: 765));
+        Assert.Equal(MatchLevel.Stadium, stadium.Level);
+        Assert.Null(stadium.Filler);
+    }
+
+    [Fact]
+    public void Describe_names_the_filler()
+    {
+        Mix("P");
+        Img("P/competition/100/c.png");
+        Img("P/default/d.png");
+        Assert.Equal("pack 'P' (Competition: " + Path.Combine("competition", "100") + ") + pack 'P' (Default: default)", Resolve(Ctx()).Describe());
+    }
+
+    [Fact]
+    public void Weight_problems_name_each_folder()
+    {
+        Mix("P");
+        Img("P/team/2430/01.x20.png");
+        Img("P/competition/100/01.x20.png");
+        var problems = Resolve(Ctx()).WeightProblems().ToList();
+        Assert.Equal(2, problems.Distinct().Count());
+        Assert.Contains(Path.Combine("team", "2430"), problems[0]);
+        Assert.Contains(Path.Combine("competition", "100"), problems[1]);
+    }
+
+    [Fact]
+    public void Shuffle_changes_the_order()
+    {
+        var sel = new Selection { Images = new[] { "a", "b", "c", "d", "e" } };
+        Assert.Contains(Enumerable.Range(0, 10), seed => !SlotFiller.Fill(sel, 5, 60, true, seed).SequenceEqual(sel.Images));
+    }
+
+    [Fact]
     public void Replace_competition_has_no_filler()
     {
         Img("P/competition/100/c.png");

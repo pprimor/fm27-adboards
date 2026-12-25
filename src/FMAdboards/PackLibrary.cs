@@ -94,7 +94,7 @@ public sealed class Selection
             foreach (var image in set?.Images ?? Array.Empty<string>())
             {
                 ImageWeight.Of(image, out var problem);
-                if (problem != null) yield return problem;
+                if (problem != null) yield return set.Pack != null ? $"{DescribeSet(set)}: {problem}" : problem;
             }
     }
 

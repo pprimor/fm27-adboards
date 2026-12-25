@@ -26,7 +26,7 @@ BepInEx/plugins/FMAdboards/
     _Example/          ← disabled (starts with _). Rename to "Example" to try it.
 ```
 
-Start the game and check `BepInEx/LogOutput.log` for `FM Adboards 0.1.2 loaded`.
+Start the game and check `BepInEx/LogOutput.log` for `FM Adboards 0.2.0 loaded`.
 
 The game can also show sponsored ads of its own on some boards (served by a third-party ad service). FM Adboards can't control those yet, and FM has no setting to turn them off: **Preferences → Third Party → Targeted Advertising** only decides whether they are personalised.
 
@@ -74,7 +74,7 @@ The **home team** decides. For each match the plugin uses the first of these tha
 6. **Nation**: `nation/<id>/`, for clubs from that country.
 7. **Default**: `default/`.
 
-A country and its men's national team share the same ID in FM. National teams never use `nation/<id>/`, which is meant for clubs: give them their own boards in `team/<id>/`.
+A country and its men's national team share the same ID in FM. National teams never use `nation/<id>/`, which is meant for clubs: give them their own boards in `team/<id>/`. Women's and youth national teams may have other IDs, which hasn't been checked yet; if so, they get the nation's boards unless they have a `team/<id>/` folder.
 
 With several packs installed, the most specific match across all of them wins. If two packs match at the same level, the pack whose folder name sorts first wins. The log says which pack and folder were used.
 
@@ -116,7 +116,7 @@ The easy way: play a match. The plugin writes the IDs of every match to `BepInEx
 
 ### Board size
 
-Set `DumpTemplates = true` in `BepInEx/config/io.github.pprimor.fmadboards.cfg` and play a match. The game's own boards (stand and touchline, both 728x90 in FM27) are saved to `BepInEx/plugins/FMAdboards/templates/`, with a `TEMPLATE.txt` that gives the exact pixel size. Make your boards that size and in the same orientation. Turn it off again afterwards.
+Set `DumpTemplates = true` in `BepInEx/config/io.github.pprimor.fmadboards.cfg` and play a match. The game's own boards (stand and touchline, usually 728x90 in FM27; the Champions League touchline is 1012x90) are saved to `BepInEx/plugins/FMAdboards/templates/`, with a `TEMPLATE.txt` that gives the exact pixel size. Make your boards that size and in the same orientation. Turn it off again afterwards.
 
 Images of another size still work. They are scaled to fit, keeping their aspect ratio, and the empty space is filled with the `background` colour. The log warns about each one.
 
