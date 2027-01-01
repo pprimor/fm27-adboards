@@ -26,7 +26,7 @@ BepInEx/plugins/FMAdboards/
     _Example/          ← disabled (starts with _). Rename to "Example" to try it.
 ```
 
-Start the game and check `BepInEx/LogOutput.log` for `FM Adboards 0.2.0 loaded`.
+Start the game and check `BepInEx/LogOutput.log` for `FM Adboards 0.3.0 loaded`.
 
 The game can also show sponsored ads of its own on some boards (served by a third-party ad service). FM Adboards can't control those yet, and FM has no setting to turn them off: **Preferences → Third Party → Targeted Advertising** only decides whether they are personalised.
 
@@ -41,7 +41,7 @@ packs/
     team/2430/*.png                       ← this club's boards, any competition
     team/2430/competition/<compId>/*.png  ← this club's boards in one competition only
     competition/<compId>/*.png            ← competition partners
-    competition/<compId>/competition.json ← optional: { "exclusive": true }
+    competition/<compId>/competition.json ← optional: see below
     stadium/<stadiumId>/*.png
     nation/<nationId>/*.png               ← clubs from this country without a better match
     default/*.png                         ← optional: every match without a better match
@@ -82,6 +82,21 @@ The game has a fixed number of board slots per match (on a standard ground, 5 on
 
 Where the game has a sub-competition (a stage or group of a competition), its ID is tried before the main competition ID.
 
+### competition.json
+
+An optional file in a `competition/<compId>/` folder:
+
+| Key | Meaning |
+|---|---|
+| `exclusive` | `true`: this competition's boards replace club boards completely. |
+| `mixTeamShare` | 0 to 100. In a `mix` pack, the team share for this competition, instead of the one in `pack.json`. It also applies when a team set from another pack is mixed with this competition. No effect when `exclusive` is `true`. |
+
+For example, a cup with only two sponsors can leave more boards to the club, so its two images don't repeat all match:
+
+```json
+{ "mixTeamShare": 80 }
+```
+
 ### pack.json
 
 ```json
@@ -99,10 +114,17 @@ Where the game has a sub-competition (a stage or group of a competition), its ID
 | Key | Meaning |
 |---|---|
 | `mode` | `replace` (default): use one set. `mix`: when a team set is used, mix in the competition's partner set as well, like domestic cups where club sponsors and competition partners share the boards. The partner set comes from the same pack first, then any other pack. If the team has no boards and a competition set is used, the team's share goes to `nation/<id>/`, or to `default/` if there isn't one, so a competition with few images doesn't repeat them all match. It looks for a nation set in the same pack, then in any other pack, then for a default set in the same order. |
-| `mixTeamShare` | In `mix` mode, the percentage of boards that show the team set (or the nation or default set filling in for it). Default 60 (from the config). |
+| `mixTeamShare` | In `mix` mode, the percentage of boards that show the team set (or the nation or default set filling in for it). Default 60 (from the config). A competition can set its own in `competition.json`. |
+| `touchline`, `stands` | In `mix` mode, what each row of boards shows. `mix` (default): both sets, split by `mixTeamShare`. `team`: only the team set (or the nation or default set filling in for it). `competition`: only the competition set. If the match has just one set, it fills both rows. |
 | `background` | Colour for the empty space when an image has a different shape from the board, e.g. `"#FFFFFF"`. `auto` (default) takes the colour of the image's top-left pixel. |
 
 `pack.json` is optional. Without it a pack behaves as `replace`.
+
+For competition boards along the touchline and club boards on the stands:
+
+```json
+{ "mode": "mix", "touchline": "competition", "stands": "team" }
+```
 
 ### Finding IDs
 

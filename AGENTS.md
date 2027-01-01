@@ -59,6 +59,9 @@ replacers) have settled on.
 - **Ship a dump mode.** A config flag that writes out the originals and their exact sizes
   (`DumpTemplates`; CustomTextures' `DumpSceneTextures`), with a note to turn it off again.
 - **Scale and pad mismatched images** instead of rejecting them, and warn once per image.
+- **Each row can have its own set.** `Selection.TeamShare(row, …)` is the only place that decides a row's split:
+  the row's `team`/`competition` setting, then `competition.json`, `pack.json`, config. `TurnCounter` keeps image
+  turns separate per kind of row.
 - Hot reload (CustomTextures' "Page Down" key) is a common nice-to-have. It only adds textures,
   never restores vanilla ones. Not implemented here.
 

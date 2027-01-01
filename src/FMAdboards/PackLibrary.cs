@@ -50,6 +50,11 @@ public enum MatchLevel
 
 public enum PackMode { Replace, Mix }
 
+public enum BoardRow { Stands, Touchline }
+
+/// <summary>What a row of boards shows when a match has both a team and a competition set.</summary>
+public enum RowSet { Mix, Team, Competition }
+
 public sealed class Pack
 {
     public string Folder { get; init; }      // folder name, used for sorting and logs
@@ -59,6 +64,8 @@ public sealed class Pack
     public string Version { get; init; }
     public PackMode Mode { get; init; } = PackMode.Replace;
     public int? MixTeamShare { get; init; }   // percent of boards that go to the team set in mix mode
+    public RowSet Stands { get; init; }       // mix mode only: which set the stand boards show
+    public RowSet Touchline { get; init; }    // mix mode only: which set the touchline boards show
     public string Background { get; init; }   // "#RRGGBB", or null/"auto" = sample the image's corner
 }
 
@@ -79,6 +86,12 @@ public sealed class Selection
     /// </summary>
     public Selection Filler { get; init; }
 
+    /// <summary>For a competition set: the team share its competition.json asks for, or null.</summary>
+    public int? MixTeamShare { get; init; }
+
+    /// <summary>For a competition set: what is wrong with its competition.json, or null.</summary>
+    public string SettingsProblem { get; init; }
+
     public string Describe()
     {
         var s = DescribeSet(this);
@@ -96,6 +109,43 @@ public sealed class Selection
                 ImageWeight.Of(image, out var problem);
                 if (problem != null) yield return set.Pack != null ? $"{DescribeSet(set)}: {problem}" : problem;
             }
+    }
+
+    /// <summary>Everything worth warning about in the sets used: competition.json settings, then weights.</summary>
+    public IEnumerable<string> Problems()
+    {
+        foreach (var set in new[] { this, Partner, Filler })
+            if (set?.SettingsProblem != null) yield return $"{DescribeSet(set)}: {set.SettingsProblem}";
+        foreach (var problem in WeightProblems()) yield return problem;
+    }
+
+    /// <summary>What a row shows. With only one set there is nothing to choose, so it is always Mix.</summary>
+    public RowSet SetFor(BoardRow row) =>
+        Partner == null && Filler == null ? RowSet.Mix : row == BoardRow.Stands ? Pack.Stands : Pack.Touchline;
+
+    /// <summary>
+    /// Percentage of a row's boards that go to the team set (or the set filling in for it). A row with its own set
+    /// is all or nothing; otherwise competition.json decides, then pack.json, then the config.
+    /// </summary>
+    public int TeamShare(BoardRow row, int configShare) => SetFor(row) switch
+    {
+        RowSet.Team => 100,
+        RowSet.Competition => 0,
+        // With a filler, this selection is the competition's.
+        _ => (Filler != null ? this : Partner)?.MixTeamShare ?? Pack.MixTeamShare ?? configShare,
+    };
+
+    /// <summary>What each row shows, for the log.</summary>
+    public string DescribeRows(int configShare)
+    {
+        if (Partner == null && Filler == null) return "stands and touchline: the only set";
+        string Row(BoardRow row) => SetFor(row) switch
+        {
+            RowSet.Team => "team",
+            RowSet.Competition => "competition",
+            _ => $"mix, {TeamShare(row, configShare)}% team",
+        };
+        return $"stands: {Row(BoardRow.Stands)} · touchline: {Row(BoardRow.Touchline)}";
     }
 
     static string DescribeSet(Selection s) =>
@@ -126,6 +176,11 @@ public static class PackLibrary
                     using var doc = JsonDocument.Parse(File.ReadAllText(manifest),
                         new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
                     var r = doc.RootElement;
+                    var mode = string.Equals(Str(r, "mode"), "mix", StringComparison.OrdinalIgnoreCase) ? PackMode.Mix : PackMode.Replace;
+                    var stands = Row(r, "stands", folder, warn);
+                    var touchline = Row(r, "touchline", folder, warn);
+                    if (mode != PackMode.Mix && (stands != RowSet.Mix || touchline != RowSet.Mix))
+                        warn?.Invoke($"Pack '{folder}': \"stands\" and \"touchline\" in pack.json only work with \"mode\": \"mix\"; ignoring them.");
                     pack = new Pack
                     {
                         Folder = folder,
@@ -133,7 +188,9 @@ public static class PackLibrary
                         Name = Str(r, "name") ?? folder,
                         Author = Str(r, "author"),
                         Version = Str(r, "version"),
-                        Mode = string.Equals(Str(r, "mode"), "mix", StringComparison.OrdinalIgnoreCase) ? PackMode.Mix : PackMode.Replace,
+                        Mode = mode,
+                        Stands = stands,
+                        Touchline = touchline,
                         MixTeamShare = r.TryGetProperty("mixTeamShare", out var m) && m.TryGetInt32(out var mv) ? Math.Clamp(mv, 0, 100) : null,
                         Background = Str(r, "background"),
                     };
@@ -178,7 +235,8 @@ public static class PackLibrary
             var filler = order.Select(p => NationSet(p, ctx)).FirstOrDefault(s => s != null)
                          ?? order.Select(DefaultSet).FirstOrDefault(s => s != null);
             if (filler != null)
-                return new Selection { Pack = best.Pack, Level = best.Level, Folder = best.Folder, Images = best.Images, Filler = filler };
+                return new Selection { Pack = best.Pack, Level = best.Level, Folder = best.Folder, Images = best.Images, Filler = filler,
+                                       MixTeamShare = best.MixTeamShare, SettingsProblem = best.SettingsProblem };
         }
         return best;
     }
@@ -234,25 +292,48 @@ public static class PackLibrary
         foreach (var c in ctx.CompetitionIds())
         {
             var dir = Path.Combine(pack.Root, "competition", c.ToString());
-            var exclusive = IsExclusive(dir);
+            var (exclusive, share, problem) = CompetitionSettings(dir);
             if (exclusiveOnly && !exclusive) continue;
-            var s = Set(pack, exclusive ? MatchLevel.ExclusiveCompetition : MatchLevel.Competition, dir);
-            if (s != null) return s;
+            var images = Images(dir);
+            if (images.Count == 0) continue;
+            return new Selection
+            {
+                Pack = pack, Level = exclusive ? MatchLevel.ExclusiveCompetition : MatchLevel.Competition, Folder = dir, Images = images,
+                MixTeamShare = share, SettingsProblem = problem,
+            };
         }
         return null;
     }
 
-    static bool IsExclusive(string dir)
+    static (bool exclusive, int? share, string problem) CompetitionSettings(string dir)
     {
         var f = Path.Combine(dir, "competition.json");
-        if (!File.Exists(f)) return false;
+        if (!File.Exists(f)) return (false, null, null);
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(f),
                 new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-            return doc.RootElement.TryGetProperty("exclusive", out var e) && e.ValueKind == JsonValueKind.True;
+            var r = doc.RootElement;
+            bool exclusive = r.TryGetProperty("exclusive", out var e) && e.ValueKind == JsonValueKind.True;
+            if (!r.TryGetProperty("mixTeamShare", out var m)) return (exclusive, null, null);
+            return m.ValueKind == JsonValueKind.Number && m.TryGetInt32(out var share)
+                ? (exclusive, Math.Clamp(share, 0, 100), null)
+                : (exclusive, null, "\"mixTeamShare\" in competition.json must be a whole number from 0 to 100; ignoring it.");
         }
-        catch { return false; }
+        catch (Exception e) { return (false, null, $"competition.json is invalid ({e.Message}); ignoring it."); }
+    }
+
+    static RowSet Row(JsonElement manifest, string name, string folder, Action<string> warn)
+    {
+        if (!manifest.TryGetProperty(name, out _)) return RowSet.Mix;
+        switch (Str(manifest, name)?.ToLowerInvariant())
+        {
+            case "mix": return RowSet.Mix;
+            case "team": return RowSet.Team;
+            case "competition": return RowSet.Competition;
+        }
+        warn?.Invoke($"Pack '{folder}': \"{name}\" in pack.json must be \"mix\", \"team\" or \"competition\"; using \"mix\".");
+        return RowSet.Mix;
     }
 
     static Selection Set(Pack pack, MatchLevel level, string dir)
@@ -430,6 +511,25 @@ public static class SlotFiller
             }
         }
         return false;
+    }
+}
+
+/// <summary>
+/// How many boards have been filled so far, so each match continues the sets where the last one stopped.
+/// Counted separately for mixed, team-only and competition-only rows: if a team-only row of 5 boards also moved on
+/// by the touchline's 40, it could land on the same images every match.
+/// </summary>
+public sealed class TurnCounter
+{
+    readonly Dictionary<RowSet, long> _filled = new();
+
+    /// <summary>The offset to fill a row's <paramref name="slots"/> from; the next row showing the same continues after them.</summary>
+    public long Take(Selection sel, BoardRow row, int slots)
+    {
+        var set = sel.SetFor(row);
+        _filled.TryGetValue(set, out var offset);
+        _filled[set] = offset + slots;
+        return offset;
     }
 }
 

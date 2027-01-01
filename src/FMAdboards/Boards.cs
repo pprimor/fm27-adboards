@@ -20,14 +20,14 @@ internal static class Boards
     // Loaded pack images, keyed by file + target size + modified time.
     static readonly SCG.Dictionary<string, Texture2D> Cache = new();
     static readonly SCG.HashSet<string> Dumped = new();
-    // Weight problems already logged, so each is reported once per game session.
-    static readonly SCG.HashSet<string> WeightWarned = new();
+    // Problems with weights or competition.json already logged, so each is reported once per game session.
+    static readonly SCG.HashSet<string> ProblemsWarned = new();
 
     // The current match's choice, made for the stand boards and reused for the pitch-side boards that are set up after them.
     static Selection _sel;
     static int _seed;
-    // Slots filled since the game started: each match continues the sets from here, so every image gets its turn.
-    static long _shown;
+    // Boards filled since the game started: each match continues the sets from here, so every image gets its turn.
+    static readonly TurnCounter Turns = new();
 
     // Set when a pack covers the coming match, so the game builds printed touchline boards instead of video ones.
     internal static bool SuppressVideo;
@@ -98,8 +98,8 @@ internal static class Boards
             return;
         }
 
-        foreach (var problem in sel.WeightProblems())
-            if (WeightWarned.Add(problem)) Plugin.Log.LogWarning(problem);
+        foreach (var problem in sel.Problems())
+            if (ProblemsWarned.Add(problem)) Plugin.Log.LogWarning(problem);
 
         if (Plugin.ReplaceVideoBoards.Value && Plugin.PitchSide.Value && gen.UseAnimatedAds)
         {
@@ -107,9 +107,9 @@ internal static class Boards
             Plugin.Log.LogInfo("Switched this ground's touchline video ads to printed boards so the pack can use them.");
         }
 
-        int share = sel.Pack.MixTeamShare ?? Plugin.MixTeamShare.Value;
-        var plan = SlotFiller.Fill(sel, count, share, Plugin.Shuffle.Value, _seed, _shown);
-        _shown += count;
+        Plugin.Log.LogInfo($"Rows: {sel.DescribeRows(Plugin.MixTeamShare.Value)}");
+        int share = sel.TeamShare(BoardRow.Stands, Plugin.MixTeamShare.Value);
+        var plan = SlotFiller.Fill(sel, count, share, Plugin.Shuffle.Value, _seed, Turns.Take(sel, BoardRow.Stands, count));
 
         int applied = 0;
         for (int i = 0; i < count; i++)
@@ -202,10 +202,9 @@ internal static class Boards
             slots = distinct.Count;
         }
 
-        int share = _sel.Pack.MixTeamShare ?? Plugin.MixTeamShare.Value;
+        int share = _sel.TeamShare(BoardRow.Touchline, Plugin.MixTeamShare.Value);
         // Continue after the stand boards (same seed, so a shuffled set keeps one order per match).
-        var plan = SlotFiller.Fill(_sel, slots, share, Plugin.Shuffle.Value, _seed, _shown);
-        _shown += slots;
+        var plan = SlotFiller.Fill(_sel, slots, share, Plugin.Shuffle.Value, _seed, Turns.Take(_sel, BoardRow.Touchline, slots));
         int repeats = 0;
         if (strip) plan = TouchlineStrip.AvoidRepeats(plan, out repeats);
 

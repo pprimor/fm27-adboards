@@ -13,9 +13,9 @@ public class Plugin : BasePlugin
 {
     public const string Guid = "io.github.pprimor.fmadboards";
     public const string Name = "FM Adboards";
-    public const string Version = "0.2.0";
+    public const string Version = "0.3.0";
     /// <summary>What the log and templates show; carries the test-build suffix BepInEx's version field may not accept.</summary>
-    public const string Build = "0.2.0";
+    public const string Build = "0.3.0";
 
     internal static new ManualLogSource Log;
     internal static ConfigEntry<bool> Enabled;
@@ -54,7 +54,7 @@ public class Plugin : BasePlugin
             "covers the match, so the pack's images go there too. Off = those grounds keep their video ads.");
         MixTeamShare = Config.Bind("Boards", "MixTeamShare", 60,
             new ConfigDescription("In 'mix' packs: percentage of boards that show the club's sponsors (or the nation or default boards filling in for them); the rest show competition partners. " +
-                                  "A pack's own \"mixTeamShare\" in pack.json overrides this.",
+                                  "A pack's own \"mixTeamShare\" in pack.json overrides this, and a competition's in competition.json overrides both.",
                 new AcceptableValueRange<int>(0, 100)));
 
         if (!Enabled.Value)
